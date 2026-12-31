@@ -1,0 +1,24 @@
+# Experimental files and output (only the synthetic test EMD is public).
+*.emd
+!examples/synthetic.emd
+*.emi
+*.ser
+*.raw
+*.tif
+*.tiff
+*.mat
+*.asv
+*.mex*
+metadata_*.json
+manifest.json
+private/
+HAADF-check/
+exports/
+build/
+dist/
+*.prj
+*.ctf
+__pycache__/
+.venv/
+.DS_Store
+Thumbs.db
