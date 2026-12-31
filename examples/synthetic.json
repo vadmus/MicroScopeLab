@@ -1,0 +1,254 @@
+{
+  "schema": 1,
+  "datasets": [
+    {
+      "priority": 0,
+      "path": "/Data/Image/z-source",
+      "label": "Demo HAADF",
+      "operation": "StemInputOperation",
+      "width": 160,
+      "height": 96,
+      "count": 4,
+      "type": "uint16",
+      "frames": [
+        {
+          "index": 1,
+          "minimum": 1000.0,
+          "maximum": 21205.0,
+          "total": 32709920.0,
+          "calibration": {
+            "x": 0.1,
+            "y": 0.2,
+            "unit": "nm"
+          },
+          "probes": [
+            [
+              1,
+              1,
+              1000.0
+            ],
+            [
+              1,
+              2,
+              1001.0
+            ],
+            [
+              2,
+              1,
+              1003.0
+            ],
+            [
+              49,
+              54,
+              1197.0
+            ],
+            [
+              96,
+              160,
+              1444.0
+            ],
+            [
+              25,
+              121,
+              1192.0
+            ]
+          ],
+          "dwellSeconds": 1e-06,
+          "frameSeconds": 0.02
+        },
+        {
+          "index": 2,
+          "minimum": 2000.0,
+          "maximum": 22227.0,
+          "total": 48069920.0,
+          "calibration": {
+            "x": 0.2,
+            "y": 0.2,
+            "unit": "nm"
+          },
+          "probes": [
+            [
+              1,
+              1,
+              2000.0
+            ],
+            [
+              1,
+              2,
+              2001.0
+            ],
+            [
+              2,
+              1,
+              2003.0
+            ],
+            [
+              49,
+              54,
+              22197.0
+            ],
+            [
+              96,
+              160,
+              2444.0
+            ],
+            [
+              25,
+              121,
+              2192.0
+            ]
+          ],
+          "dwellSeconds": 1e-06,
+          "frameSeconds": 0.02
+        },
+        {
+          "index": 3,
+          "minimum": 3000.0,
+          "maximum": 23249.0,
+          "total": 63429920.0,
+          "calibration": {
+            "x": 0.3,
+            "y": 0.2,
+            "unit": "nm"
+          },
+          "probes": [
+            [
+              1,
+              1,
+              3000.0
+            ],
+            [
+              1,
+              2,
+              3001.0
+            ],
+            [
+              2,
+              1,
+              3003.0
+            ],
+            [
+              49,
+              54,
+              3197.0
+            ],
+            [
+              96,
+              160,
+              3444.0
+            ],
+            [
+              25,
+              121,
+              3192.0
+            ]
+          ],
+          "dwellSeconds": 1e-06,
+          "frameSeconds": 0.02
+        },
+        {
+          "index": 4,
+          "minimum": 4000.0,
+          "maximum": 24271.0,
+          "total": 78789920.0,
+          "calibration": {
+            "x": 0.4,
+            "y": 0.2,
+            "unit": "nm"
+          },
+          "probes": [
+            [
+              1,
+              1,
+              4000.0
+            ],
+            [
+              1,
+              2,
+              4001.0
+            ],
+            [
+              2,
+              1,
+              4003.0
+            ],
+            [
+              49,
+              54,
+              4197.0
+            ],
+            [
+              96,
+              160,
+              4444.0
+            ],
+            [
+              25,
+              121,
+              4192.0
+            ]
+          ],
+          "dwellSeconds": 1e-06,
+          "frameSeconds": 0.02
+        }
+      ]
+    },
+    {
+      "priority": 2,
+      "path": "/Data/Image/a-derived",
+      "label": "Preview(Demo)",
+      "operation": "ImageFilteringOperation",
+      "width": 160,
+      "height": 96,
+      "count": 1,
+      "type": "single",
+      "frames": [
+        {
+          "index": 1,
+          "minimum": -25.25,
+          "maximum": 2500.375,
+          "total": 1780900.0,
+          "calibration": {
+            "x": 0.1,
+            "y": 0.2,
+            "unit": "nm"
+          },
+          "probes": [
+            [
+              1,
+              1,
+              -25.25
+            ],
+            [
+              1,
+              2,
+              -25.125
+            ],
+            [
+              2,
+              1,
+              -24.875
+            ],
+            [
+              49,
+              54,
+              -0.625
+            ],
+            [
+              96,
+              160,
+              30.25
+            ],
+            [
+              25,
+              121,
+              -1.25
+            ]
+          ],
+          "dwellSeconds": 1e-06,
+          "frameSeconds": 0.02
+        }
+      ]
+    }
+  ]
+}
