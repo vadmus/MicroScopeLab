@@ -21,7 +21,7 @@ classdef VeloxReader < msl.DataReader
                 error('msl:Format','Expected a Velox EMD with a JSON /Version record.');
             end
             if ~strcmp(obj.Version,'9')
-                error('msl:Version','Velox version %s. This version supports v9.',obj.Version);
+                error('msl:Version','Velox version %s. This alpha supports v9.',obj.Version);
             end
             images = findGroup(obj.Tree,'/Data/Image');
             if isempty(images), error('msl:NoImages','Missing /Data/Image.'); end

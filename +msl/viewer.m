@@ -6,17 +6,15 @@ navy = [0.065 0.125 0.18]; ink = [0.10 0.19 0.25]; muted = [0.30 0.38 0.45];
 teal = [0.00 0.40 0.41]; cyan = [0.39 0.93 0.83]; pale = [0.94 0.96 0.97];
 white = [1 1 1]; screen = get(groot,'ScreenSize');
 w = min(1460,max(980,screen(3)-80)); h = min(940,max(680,screen(4)-105));
-fig = uifigure('Name','MicroScope Lab  |  0.1.1', ...
+fig = uifigure('Name','MicroScope Lab  |  0.1.0-alpha.1', ...
     'Position',[max(1,(screen(3)-w)/2) max(30,(screen(4)-h)/2) w h], ...
     'Color',pale,'Visible','off','CloseRequestFcn',@closeApp);
 root = layoutGrid(fig,{54,'1x',30},{'1x'},pale,0,0);
-top = layoutGrid(root,{'1x'},{187,130,177,'1x',54},navy,10,10);
+top = layoutGrid(root,{'1x'},{187,130,'1x',110},navy,10,10);
 label(top,'MicroScope Lab',19,white,'bold');
 button(top,'Открыть EMD…',@chooseFile,teal,white);
-copyButton = button(top,'Сохранить копию EMD…',@copyEMD,[.15 .28 .36],white);
-copyButton.Tag = 'saveEMD'; copyButton.Enable = 'off';
 filename = label(top,'Velox v9   /   STEM',13,[.77 .86 .91],'normal');
-label(top,'0.1.1',12,cyan,'bold');
+label(top,'0.1.0  ALPHA',12,cyan,'bold');
 body = layoutGrid(root,{'1x'},{'1x',324},pale,8,8);
 left = layoutGrid(body,{32,'1x',34,32},{'1x'},navy,8,6);
 row = layoutGrid(left,{'1x'},{'1x',88,86},navy,0,6);
@@ -141,7 +139,7 @@ if ~isempty(initialFile), loadFile(initialFile); end
             [~,base,suffix] = fileparts(path);
             filename.Text = [base suffix]; filename.Tooltip = r.File;
             datasets.Items = names; datasets.Value = names{1}; datasets.Enable = 'on';
-            beginSeries(first); copyButton.Enable = 'on';
+            beginSeries(first);
             if ~isempty(r.Notes), uialert(fig,strjoin(r.Notes,newline),'Замечания по файлу','Icon','warning'); end
         catch e
             fail(e);
@@ -406,20 +404,6 @@ if ~isempty(initialFile), loadFile(initialFile); end
             datasets.Value = datasets.Items{whichImage};
             delete(win); selectDataset([],[]);
         end
-    end
-    function copyEMD(~,~)
-        if busy || isempty(reader), return; end
-        stopPlay();
-        busy = true;
-        try
-            result = msl.copyDialog(fig,reader,any(cellfun(@(s) s.edited(),series)));
-            if ~isempty(result)
-                status.Text = ['Проверенная копия    ' result.file]; status.Tooltip = result.file;
-            end
-        catch e
-            fail(e);
-        end
-        busy = false;
     end
     function exportData(~,~)
         if isempty(doc) || busy, status.Text = 'Сначала откройте EMD.'; return; end
