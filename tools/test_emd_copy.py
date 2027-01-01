@@ -1,0 +1,117 @@
+"""Regression tests using only generated data."""
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import h5py
+
+from emd_copy import inspect, save, verify
+from make_layers import write_layers
+
+
+class CopyTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.src = self.folder/"исходник.emd"
+        self.out = self.folder/"копия.emd"
+        write_layers(self.src)
+
+    def test_bundled_demo(self):
+        with h5py.File(Path(__file__).resolve().parents[1]/"examples"/"layers.emd", "r") as a, \
+                h5py.File(self.src, "r") as b:
+            self.assertEqual(inspect(a), inspect(b))
+            self.assertEqual(inspect(a, "raw-only")["images"], ["/Data/Image/z-source"])
+
+    def test_preserve_frames_and_shared_overlay(self):
+        before = self.src.read_bytes()
+        for mode, n in [("no-wiener", 2), ("raw-only", 1)]:
+            out = self.folder/(mode + ".emd")
+            self.assertEqual(save(self.src, out, mode), dict(frames_verified=n*3, kept_sets=n,
+                                                            excluded_annotations=1))
+            self.assertEqual(before, self.src.read_bytes())
+            with h5py.File(out) as f:
+                self.assertEqual(list(f["Data/Shape"]), ["shared"])
+                self.assertEqual(list(f["Presentation/Overlays/Annotation"]), ["shared"])
+                self.assertEqual(list(f["Data/WienerFilterSettings"]), ["spare"])
+                self.assertNotIn("/Operations/ImageFilteringOperation", f)
+                self.assertEqual("/Features/DcfiFeature" in f, n == 2)
+                self.assertEqual(len(f["Data/Image"]), n)
+                self.assertIn("z-source", f["Data/Image"])
+
+    def test_repeat_selection_and_exact_copy(self):
+        save(self.src, self.out, "no-wiener")
+        raw = self.folder/"raw.emd"
+        save(self.out, raw, "raw-only")
+        copy = self.folder/"all.emd"
+        save(raw, copy, "all")
+        self.assertEqual(raw.read_bytes(), copy.read_bytes())
+        for mode in ("no-wiener", "raw-only"):
+            with self.assertRaises(ValueError):
+                save(raw, self.folder/"cannot.emd", mode)
+        self.assertFalse((self.folder/"cannot.emd").exists())
+
+    def test_never_overwrite(self):
+        before = self.src.read_bytes()
+        self.out.write_bytes(b"keep me")
+        for mode in ("all", "raw-only", "no-wiener"):
+            for dest in (self.src, self.out):
+                with self.assertRaises(FileExistsError):
+                    save(self.src, dest, mode)
+        self.assertEqual(self.src.read_bytes(), before)
+        self.assertEqual(self.out.read_bytes(), b"keep me")
+
+    def test_late_conflict(self):
+        def create_conflict(*args):
+            self.out.write_bytes(b"keep me")
+            return verify(*args)
+        with patch("emd_copy.verify", create_conflict), self.assertRaises(FileExistsError):
+            save(self.src, self.out, "raw-only")
+        self.assertEqual(self.out.read_bytes(), b"keep me")
+        self.assertEqual(set(self.folder.iterdir()), {self.src, self.out})
+
+    def test_unknown_graph(self):
+        with h5py.File(self.src, "r+") as f:
+            obj = f["Operations/ImageFilteringOperation/f"]
+            info = json.loads(obj[0])
+            info["filterType"] = "Other"
+            obj[0] = json.dumps(info)
+        before = self.src.read_bytes()
+        with self.assertRaises(ValueError):
+            save(self.src, self.out, "raw-only")
+        self.assertFalse(self.out.exists())
+        save(self.src, self.out, "all")
+        self.assertEqual(before, self.out.read_bytes())
+
+    def test_aliased_acquisition(self):
+        with h5py.File(self.src, "r+") as f:
+            f["Data/Image/alias"] = f["Data/Image/z-source"]
+        with self.assertRaises(ValueError):
+            save(self.src, self.out, "raw-only")
+        self.assertFalse(self.out.exists())
+
+    def test_orphan_reference(self):
+        with h5py.File(self.src, "r+") as f:
+            f["Experiment"][0] = '{"used":"/Data/Image/a-filter"}'
+        with self.assertRaises(ValueError):
+            save(self.src, self.out, "raw-only")
+        self.assertFalse(self.out.exists())
+
+    def test_detect_single_bit_changes_in_copy(self):
+        for name in ("Data", "Metadata", "FrameLookupTable"):
+            out = self.folder/(name + ".emd")
+            save(self.src, out, "raw-only")
+            with h5py.File(out, "r+") as f:
+                d = f["Data/Image/z-source"][name]
+                pos = (-1,)*d.ndim
+                d[pos] = int(d[pos]) ^ 1
+            with self.assertRaises(ValueError):
+                verify(self.src, out, "raw-only")
+
+    def test_interrupted_write(self):
+        with patch("emd_copy.verify", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+            save(self.src, self.out, "raw-only")
+        self.assertEqual(list(self.folder.iterdir()), [self.src])
