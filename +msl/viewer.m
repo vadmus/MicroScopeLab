@@ -6,19 +6,17 @@ navy = [0.065 0.125 0.18]; ink = [0.10 0.19 0.25]; muted = [0.30 0.38 0.45];
 teal = [0.00 0.40 0.41]; cyan = [0.39 0.93 0.83]; pale = [0.94 0.96 0.97];
 white = [1 1 1]; screen = get(groot,'ScreenSize');
 w = min(1460,max(980,screen(3)-80)); h = min(940,max(680,screen(4)-105));
-fig = uifigure('Name','MicroScope Lab  |  0.2.1', ...
+fig = uifigure('Name','MicroScope Lab  |  0.2.2', ...
     'Position',[max(1,(screen(3)-w)/2) max(30,(screen(4)-h)/2) w h], ...
     'Color',pale,'Visible','off','CloseRequestFcn',@closeApp);
-root = layoutGrid(fig,{34,54,'1x',30},{'1x'},pale,0,0);
-[menus,menuButtons] = msl.menuBar(fig,root);
-fileMenu = menus(1);
+fileMenu = uimenu(fig,'Text','File','Tag','fileMenu');
 action(fileMenu,'Open…','openFile',@chooseFile);
 saveItem = action(fileMenu,'Save As EMD…','saveAs',@copyEMD);
 rawItem = action(fileMenu,'Save Original Data Only…','saveOriginal',@copyEMD);
 exportItem = action(fileMenu,'Export…','export',@exportData);
 closeItem = action(fileMenu,'Close','closeFile',@closeFile);
 closeItem.Separator = 'on';
-layersMenu = menus(2);
+layersMenu = uimenu(fig,'Text','Layers','Tag','layersMenu');
 action(layersMenu,'Open in New Window','openLayer',@openLayer);
 hideItem = action(layersMenu,'Hide Layer','hideLayer',@hideLayer);
 showMenu = uimenu(layersMenu,'Text','Show Layer','Tag','showLayer');
@@ -28,18 +26,20 @@ removeItem.Separator = 'on';
 cascadeItem = action(layersMenu,'Delete with Dependents…','deleteCascade',@deleteLayer);
 undoItem = action(layersMenu,'Undo','undoLayer',@undoLayer);
 action(layersMenu,'Processing History…','history',@history);
-processingMenu = menus(3);
+processingMenu = uimenu(fig,'Text','Processing','Tag','processingMenu');
 action(processingMenu,'Gaussian Blur…','gaussianBlur',@blur);
 dcfiItem = action(processingMenu,'DCFI…','dcfi',@integrate);
-action(menus(4),'About MicroScopeLab…','aboutMSL',@about);
+aboutMenu = uimenu(fig,'Text','About','Tag','aboutMenu');
+action(aboutMenu,'About MicroScopeLab…','aboutMSL',@about);
 fig.DeleteFcn = @(~,~) closeViews([]);
+root = layoutGrid(fig,{54,'1x',30},{'1x'},pale,0,0);
 top = layoutGrid(root,{'1x'},{187,130,177,'1x',54},navy,10,10);
 label(top,'MicroScope Lab',19,white,'bold');
 button(top,'Открыть EMD…',@chooseFile,teal,white);
 copyButton = button(top,'Сохранить копию EMD…',@copyEMD,[.15 .28 .36],white);
 copyButton.Tag = 'saveEMD'; copyButton.Enable = 'off';
 filename = label(top,'Velox v9   /   STEM',13,[.77 .86 .91],'normal');
-label(top,'0.2.1',12,cyan,'bold');
+label(top,'0.2.2',12,cyan,'bold');
 body = layoutGrid(root,{'1x'},{'1x',324},pale,8,8);
 left = layoutGrid(body,{32,'1x',34,32},{'1x'},navy,8,6);
 row = layoutGrid(left,{'1x'},{'1x',88,86},navy,0,6);
@@ -517,7 +517,7 @@ if ~isempty(initialFile), loadFile(initialFile); end
         saveItem.Enable = loaded; copyButton.Enable = loaded;
         closeItem.Enable = loaded; exportItem.Enable = loaded;
         rawItem.Enable = loaded && session.SafeGraph;
-        menuButtons(2).Enable = loaded; menuButtons(3).Enable = loaded;
+        layersMenu.Enable = loaded; processingMenu.Enable = loaded;
         dcfiItem.Enable = loaded && eligible(current);
         datasets.Enable = loaded; playButton.Enable = loaded && session.Series{current}.Descriptor.count>1;
         if ~isempty(showMenu.Children), delete(showMenu.Children); end
