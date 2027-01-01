@@ -1,6 +1,6 @@
 # MicroScope Lab
 
-**0.2.1 · STEM Viewer, Gaussian Blur & DCFI · MATLAB · MIT**
+**0.2.2 · STEM Viewer, Gaussian Blur & DCFI · MATLAB · MIT**
 
 [Начало работы по-русски](docs/START-RU.md) · [Developer notes](docs/DEVELOPMENT.md) · [License](LICENSE)
 
@@ -21,7 +21,7 @@ Open `examples/layers.emd`, select **Demo HAADF**, then choose **Processing → 
 
 Use an unintegrated series with a fixed pixel size and consistent contrast. The estimator refines translations on a 0.05 px grid. Actual accuracy depends on the data. Repeated lattice peaks can lead to ambiguous shifts. Inspect the shifts before using a result quantitatively. The common crop excludes edges with incomplete coverage. Both mean and sum use all frames. No motion within a frame, rotation or scale change is modeled.
 
-**About → About MicroScopeLab…** shows the program version. To adjust the four centered menu buttons, edit `sidePaddingPx` in [menuBar.m](+msl/menuBar.m), save and reopen the viewer.
+Version 0.2.2 restores the native MATLAB menus and window layout from 0.2.0. **File → Open…** is available on startup and after **File → Close**. **About → About MicroScopeLab…** shows the running version.
 
 ## Other menu commands
 
@@ -88,7 +88,7 @@ smokeViewer
 
 Both examples use mathematical patterns. The viewer fixture exercises non-square planes, frame-dependent pixel spacings and signed floating-point values. The public package contains no microscope acquisitions.
 
-The 0.2.0 GUI walkthrough was confirmed in MATLAB. For 0.2.1, static analysis and 18 Python tests passed. The numerical kernel was exercised in Octave with a direct DFT implementation. MATLAB Desktop and native MATLAB EMD save/reopen tests for this version still require a MATLAB installation.
+The 0.2.0 GUI walkthrough was confirmed in MATLAB. For 0.2.2, static analysis and 18 Python tests passed. The numerical kernel was exercised in Octave with a direct DFT implementation. MATLAB Desktop and native MATLAB EMD save/reopen tests for this version still require a MATLAB installation.
 
 The supported Velox v9 image layout is described in [Developer notes](docs/DEVELOPMENT.md). Spectrum streams, other EMD variants, EMI/SER and 4D-STEM require separate readers. Check scale and orientation before quantitative use.
 

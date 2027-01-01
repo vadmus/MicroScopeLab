@@ -3,9 +3,20 @@ function smokeViewer
 f = demoMicroScopeLab();
 cleanup = onCleanup(@() delete(f)); %#ok<NASGU>
 drawnow
-bar = findall(f,'Tag','menuBar');
-assert(isscalar(bar) && numel(bar.Children)==4);
-dcfi = findall(f,'Tag','dcfi');
+% The top level must use MATLAB menus attached directly to the figure.
+file = nativeMenu(f,'fileMenu','File');
+nativeMenu(f,'layersMenu','Layers');
+processing = nativeMenu(f,'processingMenu','Processing');
+about = nativeMenu(f,'aboutMenu','About');
+for tag = {'openFile','saveAs','saveOriginal','export','closeFile'}
+    command = findall(file,'Type','uimenu','Tag',tag{1});
+    assert(isscalar(command) && isequal(command.Parent,file) && ...
+        isa(command.MenuSelectedFcn,'function_handle'));
+end
+openItem = findall(file,'Tag','openFile');
+assert(strcmp(file.Enable,'on') && strcmp(openItem.Enable,'on'));
+assert(isscalar(findall(about,'Type','uimenu','Tag','aboutMSL')));
+dcfi = findall(processing,'Type','uimenu','Tag','dcfi');
 assert(isscalar(dcfi) && strcmp(dcfi.Enable,'on'));
 im = findall(f,'Tag','frameImage');
 assert(isscalar(im) && isequal(size(im.CData),[96 160]) && im.CData(1,2)==1001);
@@ -27,13 +38,20 @@ invoke(f,'hideLayer'); assert(numel(menu.Items)==1);
 invoke(f,'undoLayer'); assert(numel(menu.Items)==2);
 invoke(f,'closeFile'); assert(isvalid(f) && strcmp(menu.Enable,'off'));
 assert(strcmp(dcfi.Enable,'off'));
+assert(strcmp(file.Enable,'on') && strcmp(openItem.Enable,'on'));
+assert(strcmp(processing.Enable,'off') && strcmp(about.Enable,'on'));
 invoke(f,'aboutMSL');
 win = findall(groot,'Tag','aboutDialog');
 assert(isscalar(win));
 guard = onCleanup(@() delete(win)); %#ok<NASGU>
 v = findall(win,'Tag','aboutVersion');
-assert(strcmp(v.Text,'0.2.1'));
+assert(strcmp(v.Text,'0.2.2'));
 disp('PASS   Desktop viewer');
+end
+
+function item = nativeMenu(f,tag,label)
+item = findall(f,'Type','uimenu','Tag',tag);
+assert(isscalar(item) && isequal(item.Parent,f) && strcmp(item.Text,label));
 end
 
 function invoke(f,tag)
