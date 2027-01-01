@@ -10,7 +10,7 @@
 | `msl.LayerSession` | Stable indices, dependency graph, visibility, removal, undo and save plans |
 | `msl.gaussianBlur`, `msl.blurDescriptor` | Pixel transform and shared on-disk processing schema |
 | `msl.dcfi`, `msl.dcfiDescriptor` | Drift estimation, common crop, integration and trace validation |
-| `msl.menuBar`, `msl.aboutDialog` | Button widths, pop-up menus and version information |
+| `msl.aboutDialog` | Version information and lattice illustration |
 | `msl.blurDialog`, `msl.dcfiDialog`, `msl.layerWindow` | Parameter entry and independent frame comparison |
 | `msl.ImageDocument` | Value snapshot of one plane, metadata and both scales |
 | `msl.Calibration` | Unit conversion, two-point scaling and distance calculations |
@@ -19,6 +19,10 @@
 | `tests`, `examples`, `tools` | MATLAB tests, synthetic fixture and independent Python verifier |
 
 Allocate one series object for each dataset whose edits should persist. Reopening `reader.series(i)` creates a new session. Re-read a frame after changing calibration. A document already returned by `frame` remains a snapshot.
+
+### Native menus
+
+The main figure owns four native `uimenu` objects. File, Layers and Processing use the same construction and layout as 0.2.0. About is a fourth top-level menu. The desktop smoke test checks their parentage, the five File callbacks, DCFI availability and the About version. Manually open File before loading data and after closing the document to verify actual mouse interaction.
 
 ### Supported EMD layout
 
@@ -30,7 +34,7 @@ The catalog joins `/Operations/StemInputOperation`, `IntegrationOperation` and `
 
 For a reference of length L and a known ratio r = sy/sx, the two-point calculation is sx = L / hypot(Δx, r Δy) and sy = r sx. Measurements use pixel centres. The displayed field width is Nx times sx. No interpolation is applied to exported pixel arrays.
 
-### Derived layers in 0.2.1
+### Derived layers in 0.2.2
 
 A session assigns stable indices to series. Native deletion is allowed only after graph verification. Stored MSL layers point to an earlier parent. A live Gaussian result holds its nearest stored ancestor, a sequence of Gaussian parameters and a snapshot of working calibration overrides. Undo records membership and visibility, without copying pixel stacks. Navigation and export read a single frame. Gaussian blur uses two normalized 1D convolutions with replicated boundaries, double arithmetic and float32 output at each step. Finite pixels and 0 < σ ≤ 100 px are required.
 
