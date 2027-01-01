@@ -6,7 +6,10 @@
 |---|---|
 | `MicroScopeLab.m`, `+msl/viewer.m` | Desktop entry point and callbacks |
 | `msl.DataReader`, `msl.VeloxReader` | Catalog, one image plane and frame JSON per request |
-| `msl.ImageSeries` | Mutable, session-local calibration overrides by one-based index |
+| `msl.ImageSeries` | Per-frame working scales and lazy spatial filters |
+| `msl.LayerSession` | Stable indices, dependency graph, visibility, removal, undo and save plans |
+| `msl.gaussianBlur`, `msl.blurDescriptor` | Pixel transform and shared on-disk processing schema |
+| `msl.blurDialog`, `msl.layerWindow` | Parameter entry and independent frame comparison |
 | `msl.ImageDocument` | Value snapshot of one plane, metadata and both scales |
 | `msl.Calibration` | Unit conversion, two-point scaling and distance calculations |
 | `msl.Exporter`, `msl.FileExporter` | Streaming export to a new folder |
@@ -21,9 +24,23 @@ The reader accepts `/Version` with format Velox and version 9. Only `/Data/Image
 
 HDF5 storage is [Y, X, frame]. MATLAB high-level indexing sees [frame, X, Y]. The reader requests [1, width, height] starting at [k, 1, 1], reshapes to [width, height] and transposes once without conjugation. Metadata is [bytes, frame] on disk, [frame, bytes] in MATLAB. UTF-8 is decoded up to the first zero byte. One common metadata record can be shared between frames. If a record cannot be decoded, pixel values remain accessible and the scale is unknown.
 
-The catalog joins `/Operations/StemInputOperation`, `IntegrationOperation` and `ImageFilteringOperation` to data groups by path. `/Presentation/Displays/ImageDisplay` provides percent-encoded labels. Presentation transforms, overlays, display indices and vendor LUTs are not applied. Frame 1 is the initial view. There is no vendor runtime, registration or filtering code.
+The catalog joins `/Operations/StemInputOperation`, `IntegrationOperation` and `ImageFilteringOperation` to data groups by path. `/Presentation/Displays/ImageDisplay` provides percent-encoded labels. Presentation transforms, overlays, display indices and vendor LUTs are not applied. Frame 1 is the initial view. Vendor processing is never re-executed.
 
 For a reference of length L and a known ratio r = sy/sx, the two-point calculation is sx = L / hypot(Δx, r Δy) and sy = r sx. Measurements use pixel centres. The displayed field width is Nx times sx. No interpolation is applied to exported pixel arrays.
+
+### Derived layers in 0.2.0
+
+A session assigns stable indices to series. Native deletion is allowed only after graph verification. Stored MSL layers point to an earlier parent. A live result holds its nearest stored ancestor, a sequence of Gaussian parameters and a snapshot of working calibration overrides. Undo records membership and visibility, without copying pixel stacks. Navigation and export read a single frame. Gaussian blur uses two normalized 1D convolutions with replicated boundaries, double arithmetic and float32 output at each step. Finite pixels and 0 < σ ≤ 100 px are required.
+
+A session save stages the source or a selected native subset. Retained stored results are copied without recalculation. New results are materialized frame by frame and read back, including the copied parent metadata and frame lookup table. The reader then verifies catalog order and descriptors. Every new group has a stable path `/Data/Image/msl-XXXXXXXX` and a `MicroScopeLab` JSON attribute. The synthetic primary image with σ = 1.25 px yields the following record.
+
+```json
+{"schema":"MicroScopeLab/1","operation":"GaussianBlur","parentPath":"/Data/Image/z-source","sigmaPx":1.25,"radiusPx":4,"boundary":"replicate","axes":"XY"}
+```
+
+These are application-specific images. There is no synthetic vendor operation, display or feature record. Velox may ignore the images or reject the modified file. Keep the source. Stored visibility, window positions, undo and calibration overrides are outside the extension. The acquisition JSON stays unchanged. Export manifests include the immediate processing step for Gaussian results.
+
+`tools/reference.py --roundtrip` independently recomputes saved Gaussian frames using NumPy. The copy verifier validates parent order and checks metadata and lookup tables against the parent. The 0.2.0 MATLAB checks include `tests/testLayers.m` and `smokeViewer.m`. See the [GUI walkthrough](START-RU.md) for the manual comparison and save/reopen procedure.
 
 ### EMD copy contract
 
