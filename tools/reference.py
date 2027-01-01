@@ -15,6 +15,8 @@ import numpy as np
 import tifffile
 from PIL import Image
 
+from processing import records, verify_layers
+
 
 def json_record(d):
     return json.loads(d[0])
@@ -52,6 +54,7 @@ def catalog(f):
             obj = json_record(row)
             roles[obj.get("imageOutputPath") or obj.get("dataPath")] = (i, op)
     items = []
+    layers = records(f)
     for g in f["Data/Image"].values():
         a = g["Data"]
         if a.ndim != 3 or a.dtype.name not in ("uint8", "uint16", "float32"):
@@ -60,6 +63,11 @@ def catalog(f):
         if "FrameLookupTable" in g and not np.array_equal(g["FrameLookupTable"][:], np.arange(n)):
             raise ValueError("Non-sequential frame table")
         rank, op = roles.get(g.name, (3, "Unknown"))
+        if g.name in layers:
+            if op != "Unknown":
+                raise ValueError("Conflicting vendor and MSL operations")
+            rank, op = 3 + int(g.name[-8:]), "GaussianBlur"
+            names[g.name] = f"Gaussian Blur  ·  σ = {layers[g.name]['sigmaPx']:.8g} px"
         typ = "single" if a.dtype.name == "float32" else a.dtype.name
         items.append(dict(priority=rank, path=g.name, label=names.get(g.name, g.name.rsplit("/", 1)[1]),
                           operation=op, width=w, height=h, count=n, type=typ))
@@ -208,6 +216,8 @@ def main():
             check_export(f, args.check)
             return
         sets = catalog(f)
+        if args.roundtrip:
+            print("Processed frames checked:", verify_layers(f))
         if args.extract:
             args.extract.mkdir()
         for idx, item in enumerate(sets, 1):

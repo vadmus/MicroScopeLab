@@ -115,3 +115,54 @@ class CopyTests(unittest.TestCase):
         with patch("emd_copy.verify", side_effect=OSError("interrupted")), self.assertRaises(OSError):
             save(self.src, self.out, "raw-only")
         self.assertEqual(list(self.folder.iterdir()), [self.src])
+
+    def add_blur(self, parent, i):
+        from processing import gaussian
+        with h5py.File(self.src, "r+") as f:
+            src = f[parent]
+            g = f.create_group(f"/Data/Image/msl-{i:08d}")
+            for key in ("Metadata", "FrameLookupTable"):
+                f.copy(src[key], g, key)
+            pixels = g.create_dataset("Data", shape=src["Data"].shape, dtype="<f4")
+            for k in range(pixels.shape[2]):
+                pixels[:, :, k] = gaussian(src["Data"][:, :, k], 1.25)
+            g.attrs["MicroScopeLab"] = json.dumps(dict(
+                schema="MicroScopeLab/1", operation="GaussianBlur", parentPath=src.name,
+                sigmaPx=1.25, radiusPx=4, boundary="replicate", axes="XY"))
+            return g.name
+
+    def test_gaussian_chain(self):
+        from processing import verify_layers
+        from reference import catalog
+        a = self.add_blur("/Data/Image/z-source", 1)
+        self.add_blur("/Data/Image/a-filter", 2)
+        b = self.add_blur(a, 3)
+        with h5py.File(self.src) as f:
+            self.assertEqual(verify_layers(f), 7)
+            self.assertEqual(catalog(f)[-1]["operation"], "GaussianBlur")
+        save(self.src, self.out, "no-wiener")
+        with h5py.File(self.out) as f:
+            self.assertEqual(inspect(f)["images"][-2:], [a, b])
+            self.assertEqual(verify_layers(f), 6)
+        raw = self.folder/"stem.emd"
+        save(self.out, raw, "raw-only")
+        with h5py.File(raw) as f:
+            self.assertEqual(inspect(f)["images"], ["/Data/Image/z-source"])
+
+    def test_broken_processing_link(self):
+        a = self.add_blur("/Data/Image/z-source", 1)
+        with h5py.File(self.src, "r+") as f:
+            op = json.loads(f[a].attrs["MicroScopeLab"])
+            op["parentPath"] = a
+            f[a].attrs["MicroScopeLab"] = json.dumps(op)
+        with self.assertRaises(ValueError):
+            save(self.src, self.out, "raw-only")
+        self.assertFalse(self.out.exists())
+
+    def test_processed_pixel_mismatch(self):
+        from processing import verify_layers
+        a = self.add_blur("/Data/Image/z-source", 1)
+        with h5py.File(self.src, "r+") as f:
+            f[a]["Data"][0, 0, 1] += 1
+            with self.assertRaises(AssertionError):
+                verify_layers(f)

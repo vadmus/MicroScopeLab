@@ -12,6 +12,8 @@ import h5py
 import numpy as np
 from PIL import Image
 
+from processing import records
+
 
 def require(condition, message):
     if not condition:
@@ -138,7 +140,12 @@ def inspect(f, mode="inspect"):
             remove |= ff | flt | {v["settingsPath"], views[-1], images[-1]}
     same(views, displays, "display mapping")
     same(mapped_levels, levels, "display levels")
-    same(images, [g.name for g in f["/Data/Image"].values()], "images")
+    extensions = records(f)
+    same(images + list(extensions), [g.name for g in f["/Data/Image"].values()], "images")
+    native_changed = bool(remove)
+    for key, record in extensions.items():
+        if mode == "raw-only" or record["parentPath"] in remove:
+            remove.add(key)
     require(src not in remove, "Cannot remove the acquisition")
     require(mode == "inspect" or remove, "No matching derived layer")
     lost, kept, ids, all_ids = set(), set(), [], []
@@ -173,7 +180,7 @@ def inspect(f, mode="inspect"):
     lost -= kept
     require(all(r[k]["dataPath"] in shapes for k in ann), "Orphan annotation")
     remove |= lost | ({r[k]["dataPath"] for k in lost} - {r[k]["dataPath"] for k in ann-lost})
-    if mode != "inspect":
+    if native_changed:
         for k, (field, _) in indices.items():
             r[k][field] = [x for x in r[k][field] if not set(refs(x)) & remove]
         for k in ({stem} | dc) - remove:
@@ -184,7 +191,7 @@ def inspect(f, mode="inspect"):
     r = {key: val for key, val in r.items() if key not in remove}
     for key, obj in r.items():
         require(not (set(refs(obj)) & remove), f"Residual reference at {key}")
-    return dict(images=[key for key in images if key not in remove], records=r,
+    return dict(images=[key for key in images + list(extensions) if key not in remove], records=r,
                 changed={key for key in r if r[key] != orig[key]}, annotations=len(lost),
                 thumbnail="/Thumbnail.jpg" in f)
 
@@ -224,6 +231,8 @@ def verify(source, target, mode):
     with h5py.File(source, "r") as f, h5py.File(target, "r") as out:
         plan, actual = inspect(f, mode), inspect(out)
         require(actual["images"] == plan["images"], "Unexpected image selection")
+        expected_ops = {k: op for k, op in records(f).items() if k in plan["images"]}
+        require(records(out) == expected_ops, "Unexpected processing history")
         require(actual["records"] == plan["records"], "Unexpected JSON records")
         require(actual["thumbnail"] == plan["thumbnail"], "Thumbnail presence mismatch")
         if actual["thumbnail"]:
