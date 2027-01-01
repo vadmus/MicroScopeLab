@@ -240,7 +240,7 @@ def verify(source, target, mode):
                 preview.load()
         n = 0
         for key in plan["images"]:
-            for name in ("Data", "Metadata", "FrameLookupTable"):
+            for name in f[key]:
                 a, b = f[key][name], out[key][name]
                 require((a.shape, a.dtype, a.chunks, a.maxshape) == (b.shape, b.dtype, b.chunks, b.maxshape),
                         f"Definition changed at {key}/{name}")

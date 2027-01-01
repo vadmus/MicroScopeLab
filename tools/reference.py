@@ -66,8 +66,12 @@ def catalog(f):
         if g.name in layers:
             if op != "Unknown":
                 raise ValueError("Conflicting vendor and MSL operations")
-            rank, op = 3 + int(g.name[-8:]), "GaussianBlur"
-            names[g.name] = f"Gaussian Blur  ·  σ = {layers[g.name]['sigmaPx']:.8g} px"
+            rec = layers[g.name]
+            rank, op = 3 + int(g.name[-8:]), rec["operation"]
+            if op == "DCFI":
+                names[g.name] = f"DCFI  ·  {rec['mode']}  ·  {rec['frames']} → 1"
+            else:
+                names[g.name] = f"Gaussian Blur  ·  σ = {rec['sigmaPx']:.8g} px"
         typ = "single" if a.dtype.name == "float32" else a.dtype.name
         items.append(dict(priority=rank, path=g.name, label=names.get(g.name, g.name.rsplit("/", 1)[1]),
                           operation=op, width=w, height=h, count=n, type=typ))

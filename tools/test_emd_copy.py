@@ -6,6 +6,9 @@ import unittest
 from unittest.mock import patch
 
 import h5py
+import numpy as np
+
+from processing import verify_layers
 
 from emd_copy import inspect, save, verify
 from make_layers import write_layers
@@ -53,6 +56,54 @@ class CopyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 save(raw, self.folder/"cannot.emd", mode)
         self.assertFalse((self.folder/"cannot.emd").exists())
+
+    def add_dcfi(self, mode):
+        with h5py.File(self.src, "r+") as f:
+            src = f["/Data/Image/z-source"]
+            g = f.create_group("/Data/Image/msl-00000001")
+            g.attrs["MicroScopeLab"] = json.dumps(dict(
+                schema="MicroScopeLab/1", operation="DCFI", parentPath=src.name,
+                method="running-correlation-dft-v1", mode=mode, frames=3, maxStepPx=8,
+                gridPx=.05, referenceFrame=1, interpolation="linear", cropX=1, cropY=1,
+                columns="appliedDxPx,appliedDyPx,score,secondPeakRatio"))
+            g["Registration"] = np.array([[0, 0, 1, 0], [-6, 0, .9, .4], [-12, 0, .88, .3]])
+            g["Metadata"] = src["Metadata"][:, :1]
+            g["FrameLookupTable"] = np.zeros(1, dtype="<u4")
+            result = sum(src["Data"][:, 6*i:6*i+48, i].astype(float) for i in range(3))
+            g["Data"] = (result/(3 if mode == "mean" else 1)).astype("<f4")[:, :, None]
+            return g.name
+
+    def test_dcfi_selection(self):
+        key = self.add_dcfi("mean")
+        summary = save(self.src, self.out, "no-wiener")
+        self.assertEqual(summary["frames_verified"], 7)
+        with h5py.File(self.out) as f:
+            self.assertEqual(verify_layers(f), 1)
+        raw = self.folder/"raw.emd"
+        save(self.out, raw, "raw-only")
+        with h5py.File(raw) as f:
+            self.assertNotIn(key, f)
+            self.assertEqual(verify_layers(f), 0)
+
+    def test_dcfi_detect_corruption(self):
+        key = self.add_dcfi("sum")
+        with h5py.File(self.src, "r+") as f:
+            self.assertEqual(verify_layers(f), 1)
+            g = f[key]
+            g["Registration"][1, 0] = -6.25
+            with self.assertRaises(AssertionError):
+                verify_layers(f)
+            g["Registration"][1, 0] = -9
+            with self.assertRaises(ValueError):
+                inspect(f)
+
+    def test_dcfi_verify_registration_bytes(self):
+        key = self.add_dcfi("mean")
+        save(self.src, self.out, "no-wiener")
+        with h5py.File(self.out, "r+") as f:
+            f[key]["Registration"][2, 3] = .7
+        with self.assertRaises(ValueError):
+            verify(self.src, self.out, "no-wiener")
 
     def test_never_overwrite(self):
         before = self.src.read_bytes()
