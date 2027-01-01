@@ -33,7 +33,7 @@ classdef LayerSession < handle
             end
             for i=1:n
                 obj.Series{i} = reader.series(i);
-                if strcmp(cat(i).operation,'GaussianBlur')
+                if ~isempty(cat(i).parentPath)
                     obj.Parent(i) = find(strcmp({cat.path},cat(i).parentPath),1);
                 elseif obj.SafeGraph && i>1
                     % emdPlan proved the only supported native chain.
@@ -71,14 +71,13 @@ classdef LayerSession < handle
         function [i,first] = addBlur(obj,parent,sigma,k)
             if ~obj.Present(parent), error('msl:Layer','Missing parent.'); end
             child = obj.Series{parent}.blur(sigma,obj.NextID);
-            first = child.frame(k); % Fail before making any session change.
-            obj.remember(parent);
-            obj.NextID = obj.NextID+1;
-            i = numel(obj.Series)+1;
-            obj.Series{i} = child;
-            obj.Parent(i) = parent;
-            obj.Present(i) = true;
-            obj.Hidden(i) = false;
+            [i,first] = obj.append(parent,child,k);
+        end
+        function [i,first] = addDCFI(obj,parent,mode,maxStep,progress)
+            if nargin<5, progress = []; end
+            if ~obj.Present(parent), error('msl:Layer','Missing parent.'); end
+            child = obj.Series{parent}.integrate(mode,maxStep,obj.NextID,progress);
+            [i,first] = obj.append(parent,child,1);
         end
         function hide(obj,i)
             if ~ismember(i,obj.visible()) || numel(obj.visible())<2
@@ -162,6 +161,16 @@ classdef LayerSession < handle
         end
     end
     methods (Access = private)
+        function [i,first] = append(obj,parent,child,k)
+            first = child.frame(k); % Fail before changing membership or undo history.
+            obj.remember(parent);
+            obj.NextID = obj.NextID+1;
+            i = numel(obj.Series)+1;
+            obj.Series{i} = child;
+            obj.Parent(i) = parent;
+            obj.Present(i) = true;
+            obj.Hidden(i) = false;
+        end
         function remember(obj,focus)
             obj.Previous{end+1} = struct('present',find(obj.Present), ...
                 'hidden',find(obj.Hidden),'focus',focus);

@@ -6,17 +6,19 @@ navy = [0.065 0.125 0.18]; ink = [0.10 0.19 0.25]; muted = [0.30 0.38 0.45];
 teal = [0.00 0.40 0.41]; cyan = [0.39 0.93 0.83]; pale = [0.94 0.96 0.97];
 white = [1 1 1]; screen = get(groot,'ScreenSize');
 w = min(1460,max(980,screen(3)-80)); h = min(940,max(680,screen(4)-105));
-fig = uifigure('Name','MicroScope Lab  |  0.2.0', ...
+fig = uifigure('Name','MicroScope Lab  |  0.2.1', ...
     'Position',[max(1,(screen(3)-w)/2) max(30,(screen(4)-h)/2) w h], ...
     'Color',pale,'Visible','off','CloseRequestFcn',@closeApp);
-fileMenu = uimenu(fig,'Text','File','Tag','fileMenu');
+root = layoutGrid(fig,{34,54,'1x',30},{'1x'},pale,0,0);
+[menus,menuButtons] = msl.menuBar(fig,root);
+fileMenu = menus(1);
 action(fileMenu,'Open…','openFile',@chooseFile);
 saveItem = action(fileMenu,'Save As EMD…','saveAs',@copyEMD);
 rawItem = action(fileMenu,'Save Original Data Only…','saveOriginal',@copyEMD);
 exportItem = action(fileMenu,'Export…','export',@exportData);
 closeItem = action(fileMenu,'Close','closeFile',@closeFile);
 closeItem.Separator = 'on';
-layersMenu = uimenu(fig,'Text','Layers','Tag','layersMenu');
+layersMenu = menus(2);
 action(layersMenu,'Open in New Window','openLayer',@openLayer);
 hideItem = action(layersMenu,'Hide Layer','hideLayer',@hideLayer);
 showMenu = uimenu(layersMenu,'Text','Show Layer','Tag','showLayer');
@@ -26,17 +28,18 @@ removeItem.Separator = 'on';
 cascadeItem = action(layersMenu,'Delete with Dependents…','deleteCascade',@deleteLayer);
 undoItem = action(layersMenu,'Undo','undoLayer',@undoLayer);
 action(layersMenu,'Processing History…','history',@history);
-processingMenu = uimenu(fig,'Text','Processing','Tag','processingMenu');
+processingMenu = menus(3);
 action(processingMenu,'Gaussian Blur…','gaussianBlur',@blur);
+dcfiItem = action(processingMenu,'DCFI…','dcfi',@integrate);
+action(menus(4),'About MicroScopeLab…','aboutMSL',@about);
 fig.DeleteFcn = @(~,~) closeViews([]);
-root = layoutGrid(fig,{54,'1x',30},{'1x'},pale,0,0);
 top = layoutGrid(root,{'1x'},{187,130,177,'1x',54},navy,10,10);
 label(top,'MicroScope Lab',19,white,'bold');
 button(top,'Открыть EMD…',@chooseFile,teal,white);
 copyButton = button(top,'Сохранить копию EMD…',@copyEMD,[.15 .28 .36],white);
 copyButton.Tag = 'saveEMD'; copyButton.Enable = 'off';
 filename = label(top,'Velox v9   /   STEM',13,[.77 .86 .91],'normal');
-label(top,'0.2.0',12,cyan,'bold');
+label(top,'0.2.1',12,cyan,'bold');
 body = layoutGrid(root,{'1x'},{'1x',324},pale,8,8);
 left = layoutGrid(body,{32,'1x',34,32},{'1x'},navy,8,6);
 row = layoutGrid(left,{'1x'},{'1x',88,86},navy,0,6);
@@ -275,6 +278,18 @@ if ~isempty(initialFile), loadFile(initialFile); end
             rows = [string(sprintf('MSL.GaussianBlur.sigmaPx  =  %.12g',d.sigma)); ...
                 string(['MSL.parentPath  =  ' d.parentPath]); rows(:)];
         end
+        if strcmp(d.operation,'DCFI')
+            rec = d.dcfi.record; trace = d.dcfi.trace;
+            summaryRows = [string(['MSL.parentPath  =  ' d.parentPath]); ...
+                string(sprintf('DCFI.%s   %d → 1   ·   step ≤ %d px',rec.mode,rec.frames,rec.maxStepPx)); ...
+                string(sprintf('DCFI.cropXY   (%d, %d)   ·   frame 1',rec.cropX,rec.cropY)); ...
+                "DCFI    ΔX, ΔY (px)   /   score   /   peak ratio"];
+            shifts = strings(rec.frames,1);
+            for k=1:rec.frames
+                shifts(k) = sprintf('%d    %+.2f   %+.2f   /   %.3f   /   %.3f',k,trace(k,:));
+            end
+            rows = [summaryRows; shifts; "Метаданные первого кадра"; rows(:)];
+        end
         if ~isempty(search.Value), rows = rows(contains(rows,search.Value,'IgnoreCase',true)); end
         if isempty(rows), rows = "Совпадений нет"; end
         metadata.Value = cellstr(rows);
@@ -502,7 +517,8 @@ if ~isempty(initialFile), loadFile(initialFile); end
         saveItem.Enable = loaded; copyButton.Enable = loaded;
         closeItem.Enable = loaded; exportItem.Enable = loaded;
         rawItem.Enable = loaded && session.SafeGraph;
-        layersMenu.Enable = loaded; processingMenu.Enable = loaded;
+        menuButtons(2).Enable = loaded; menuButtons(3).Enable = loaded;
+        dcfiItem.Enable = loaded && eligible(current);
         datasets.Enable = loaded; playButton.Enable = loaded && session.Series{current}.Descriptor.count>1;
         if ~isempty(showMenu.Children), delete(showMenu.Children); end
         if ~loaded
@@ -565,6 +581,60 @@ if ~isempty(initialFile), loadFile(initialFile); end
             views{current} = msl.layerWindow(fig,session.Series{current},current,doc,@activate);
         catch e
             fail(e);
+        end
+    end
+    function about(~,~)
+        if busy, return; end
+        stopPlay(); msl.aboutDialog(fig);
+    end
+    function yes = eligible(i)
+        d = session.Series{i}.Descriptor;
+        yes = d.count>=2 && min(d.width,d.height)>=8;
+        % Velox integration frames can be cumulative. Do not count them twice.
+        while yes && i>0
+            op = session.Series{i}.Descriptor.operation;
+            yes = ~strcmp(op,'IntegrationOperation');
+            i = session.Parent(i);
+        end
+    end
+    function integrate(~,~)
+        if busy || isempty(doc) || ~eligible(current), return; end
+        stopPlay();
+        opt = msl.dcfiDialog(fig,session.Series{current}.Descriptor);
+        if isempty(opt), return; end
+        progress = uiprogressdlg(fig,'Title','DCFI','Message','Подготовка серии', ...
+            'Cancelable','on','CancelText','Отмена');
+        busy = true;
+        try
+            [i,result] = session.addDCFI(current,opt.mode,opt.maxStep,@tick);
+            close(progress); refreshMenus();
+            d = session.Series{i}.Descriptor;
+            trace = d.dcfi.trace;
+            status.Text = sprintf('DCFI   ·   слой %d   ·   %d × %d   ·   File → Save As EMD…',i,d.width,d.height);
+            views{i} = msl.layerWindow(fig,session.Series{i},i,result,@activate);
+            if any(trace(:,4)>=.9) || any(any(abs(diff(trace(:,1:2)))>=opt.maxStep-.05))
+                uialert(fig,['Есть близкие пики корреляции или сдвиг у границы поиска. ' ...
+                    'Проверьте таблицу сдвигов в метаданных нового слоя.'], ...
+                    'DCFI  ·  проверьте совмещение','Icon','warning');
+            end
+        catch e
+            if isvalid(progress), close(progress); end
+            if strcmp(e.identifier,'msl:Cancel')
+                status.Text = 'DCFI отменено. Новый слой не создан.';
+            else
+                fail(e);
+            end
+        end
+        busy = false;
+        function tick(j,n)
+            progress.Value = j/n;
+            if j<n/2
+                progress.Message = sprintf('Совмещение   %d / %d',j+1,n/2);
+            else
+                progress.Message = sprintf('Интегрирование   %d / %d',min(n/2,j-n/2+1),n/2);
+            end
+            drawnow
+            if progress.CancelRequested, error('msl:Cancel','Cancelled.'); end
         end
     end
     function blur(~,~)
@@ -653,6 +723,10 @@ if ~isempty(initialFile), loadFile(initialFile); end
             if session.Hidden(i), state = [state ' · скрыт']; end
             op = strrep(d.operation,'Operation','');
             if strcmp(op,'GaussianBlur'), op = sprintf('Gaussian Blur · σ = %.12g px',d.sigma); end
+            if strcmp(op,'DCFI')
+                op = sprintf('DCFI · %s · %d → 1 · ±%d px',d.dcfi.record.mode, ...
+                    d.dcfi.record.frames,d.dcfi.record.maxStepPx);
+            end
             rows(j,:) = {i,d.label,source,op,state};
         end
         win = uifigure('Name','История обработки','WindowStyle','modal', ...

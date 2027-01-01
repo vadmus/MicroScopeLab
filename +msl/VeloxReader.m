@@ -45,6 +45,10 @@ classdef VeloxReader < msl.DataReader
             if isempty(cat)
                 error('msl:NoImages','No supported image datasets. %s',strjoin(obj.Notes,' '));
             end
+            % HDF5 iteration order is not guaranteed. Numbered processing
+            % groups need their parents decoded before their children.
+            [~,order] = sort({cat.path});
+            cat = cat(order);
             [~,order] = sort([cat.priority]);
             cat = cat(order);
             % Interpret only our reserved image groups, in creation order.
@@ -61,7 +65,15 @@ classdef VeloxReader < msl.DataReader
                     parent = find(strcmp({cat.path},record.parentPath),1);
                     if isempty(parent), error('msl:Layer','Missing parent image.'); end
                     id = str2double(path(end-7:end));
-                    [d,expected] = msl.blurDescriptor(cat(parent),record.sigmaPx,id);
+                    switch record.operation
+                        case 'GaussianBlur'
+                            [d,expected] = msl.blurDescriptor(cat(parent),record.sigmaPx,id);
+                        case 'DCFI'
+                            trace = h5read(obj.File,[path '/Registration']).';
+                            [d,expected] = msl.dcfiDescriptor(cat(parent),record.mode,record.maxStepPx,trace,id);
+                        otherwise
+                            error('msl:Layer','Unknown processing record.');
+                    end
                     if ~strcmp(cat(j).operation,'Unknown') || ~strcmp(cat(j).type,'single') || ...
                             ~isequaln(record,expected) || ~strcmp(path,d.path) || ...
                             ~isequal([d.width d.height d.count d.metaBytes d.metaFrames], ...
@@ -75,7 +87,7 @@ classdef VeloxReader < msl.DataReader
             end
             [~,order] = sort([cat.priority]);
             obj.Catalog = cat(order);
-            for j=find(strcmp({obj.Catalog.operation},'GaussianBlur'))
+            for j=find(~cellfun(@isempty,{obj.Catalog.parentPath}))
                 if ~any(strcmp({obj.Catalog(1:j-1).path},obj.Catalog(j).parentPath))
                     error('msl:Layer','Invalid processing order at %s.',obj.Catalog(j).path);
                 end
@@ -156,7 +168,7 @@ classdef VeloxReader < msl.DataReader
                 end
             end
             d.priority = 4; d.operation = 'Unknown'; d.label = '';
-            d.parentPath = ''; d.sigma = 0;
+            d.parentPath = ''; d.sigma = 0; d.dcfi = [];
             for j=1:numel(records)
                 for q=1:numel(records{j})
                     op = records{j}{q};

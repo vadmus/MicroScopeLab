@@ -7,7 +7,7 @@ mode = char(mode);
 require(any(strcmp(mode,{'inspect','all','no-wiener','raw-only','stem-base'})),'Unknown copy mode.');
 cat = reader.Catalog;
 if nargin<3, selection = true(1,numel(cat)); end
-derived = strcmp({cat.operation},'GaussianBlur');
+derived = ~cellfun(@isempty,{cat.parentPath});
 native = ~derived;
 plan = struct('mode',mode,'source',reader.File,'keep',1:numel(cat),'remove',[], ...
     'annotations',0,'copy',{{}},'rewrite',{{}},'json',{{}},'thumbnail',false);
@@ -53,8 +53,10 @@ require(numel(stem)==1 && numel(sf)==1 && numel(dc)<=1 && numel(flt)<=1 && ...
     numel(ds)==nnz(native),'Only a single unambiguous STEM acquisition is supported.');
 for j=1:numel(images)
     base = images{j};
-    require(cat(j).metaBytes>0 && sum(startsWith(paths,[base '/']))==3 && all(ismember({[base '/Data'],[base '/Metadata'], ...
-        [base '/FrameLookupTable']},paths)),'Incomplete Data, Metadata or FrameLookupTable.');
+    arrays = {[base '/Data'],[base '/Metadata'],[base '/FrameLookupTable']};
+    if strcmp(cat(j).operation,'DCFI'), arrays{end+1} = [base '/Registration']; end
+    require(cat(j).metaBytes>0 && sum(startsWith(paths,[base '/']))==numel(arrays) && ...
+        all(ismember(arrays,paths)),'Unexpected or missing image array.');
 end
 rawOp = record(stem{1}); src = rawOp.dataPath;
 sourceFeature = record(sf{1});

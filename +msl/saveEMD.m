@@ -78,7 +78,7 @@ if staging
     base = check.Catalog;
     for j=1:numel(plan.extra)
         layer = session.Series{plan.extra(j)};
-        writeBlur(tmp,layer,j,numel(plan.extra),@notify);
+        writeLayer(tmp,layer,j,numel(plan.extra),@notify);
         base(end+1) = layer.Descriptor; %#ok<AGROW>
     end
     check = msl.VeloxReader(tmp);
@@ -117,19 +117,36 @@ end
     end
 end
 
-function writeBlur(tmp,layer,j,n,notify)
-% Only touch the private staging copy. Frame and metadata order are unchanged.
+function writeLayer(tmp,layer,j,n,notify)
+% Only touch the private staging copy.
 d = layer.Descriptor;
-parent = d; parent.path = d.parentPath;
-[~,record] = msl.blurDescriptor(parent,d.sigma,d.priority-4);
+integrated = strcmp(d.operation,'DCFI');
+if integrated
+    record = d.dcfi.record;
+else
+    parent = d; parent.path = d.parentPath;
+    [~,record] = msl.blurDescriptor(parent,d.sigma,d.priority-4);
+end
 data = [d.path '/Data'];
 h5create(tmp,data,[d.count d.width d.height],'Datatype','single', ...
     'ChunkSize',[1 min(512,d.width) min(512,d.height)]);
 h5writeatt(tmp,d.path,'MicroScopeLab',jsonencode(record));
-copyHeaders(tmp,d);
+if integrated
+    % Only the reference header belongs to this single-plane result.
+    header = h5read(tmp,[d.parentPath '/Metadata'],[1 1],[1 d.metaBytes]);
+    h5create(tmp,[d.path '/Metadata'],[1 d.metaBytes],'Datatype',class(header));
+    h5write(tmp,[d.path '/Metadata'],reshape(header,1,[]));
+    h5create(tmp,[d.path '/FrameLookupTable'],1,'Datatype','uint32');
+    h5write(tmp,[d.path '/FrameLookupTable'],uint32(0));
+    h5create(tmp,[d.path '/Registration'],[4 record.frames],'Datatype','double');
+    h5write(tmp,[d.path '/Registration'],d.dcfi.trace.');
+    checkBits(d.dcfi.trace.',h5read(tmp,[d.path '/Registration']),d.path);
+else
+    copyHeaders(tmp,d);
+end
 for k=1:d.count
     notify(.55+.44*((j-1)+(k-1)/d.count)/n, ...
-        sprintf('Gaussian Blur    %d / %d    ·    кадр %d / %d',j,n,k,d.count));
+        sprintf('%s    %d / %d    ·    кадр %d / %d',d.operation,j,n,k,d.count));
     a = layer.pixels(k);
     offset = [k 1 1]; slab = [1 d.width d.height];
     values = reshape(a.',slab);
@@ -143,6 +160,8 @@ for field = {'Metadata','FrameLookupTable'}
             start = [k 1]; count = [1 d.metaBytes];
             checkBits(h5read(tmp,src,start,count),h5read(tmp,dst,start,count),dst);
         end
+    elseif integrated
+        checkBits(uint32(0),h5read(tmp,dst),dst);
     else
         checkBits(h5read(tmp,src),h5read(tmp,dst),dst);
     end
@@ -196,7 +215,10 @@ for j=1:numel(plan.copy)
     notify(.02+.42*(j-1)/numel(plan.copy),'Копирование выбранных объектов HDF5');
     % Reject datasets referencing storage outside this file before copying.
     if startsWith(path,'/Data/Image/')
-        for name = {'Data','Metadata','FrameLookupTable'}
+        names = {'Data','Metadata','FrameLookupTable'};
+        item = reader.Catalog(strcmp({reader.Catalog.path},path));
+        if strcmp(item.operation,'DCFI'), names{end+1} = 'Registration'; end
+        for name = names
             localStorage(src,[path '/' name{1}]);
         end
     else
@@ -250,7 +272,9 @@ end
 function verifyArrays(reader,check,notify)
 frames = sum([check.Catalog.count]); done = 0;
 for d = check.Catalog
-    for name = {'Data','Metadata','FrameLookupTable'}
+    names = {'Data','Metadata','FrameLookupTable'};
+    if strcmp(d.operation,'DCFI'), names{end+1} = 'Registration'; end
+    for name = names
         path = [d.path '/' name{1}];
         a = h5info(reader.File,path); b = h5info(check.File,path);
         if ~isequaln(a.Dataspace,b.Dataspace) || ~isequaln(a.Datatype,b.Datatype) || ...
