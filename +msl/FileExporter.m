@@ -57,7 +57,7 @@ function out = writeFiles(series,indices,dest,opt)
 d = series.Descriptor; n = numel(indices);
 bytes = struct('uint8',1,'uint16',2,'single',4);
 bpp = bytes.(d.type);
-out = struct('software','MicroScope Lab 0.1.0-alpha.1','dataset',d.path, ...
+out = struct('software','MicroScope Lab 0.1.1','dataset',d.path, ...
     'label',d.label,'operation',d.operation,'format',opt.format, ...
     'width',d.width,'height',d.height,'count',n,'type',d.type,'outputType',d.type, ...
     'sourceIndices',indices,'pixelOrigin','top left, x right, y down; 1-based', ...
@@ -149,7 +149,7 @@ tag.PlanarConfiguration = Tiff.PlanarConfiguration.Chunky;
 tag.Compression = Tiff.Compression.None;
 tag.SampleFormat = Tiff.SampleFormat.UInt;
 if isa(a,'single'), tag.SampleFormat = Tiff.SampleFormat.IEEEFP; end
-tag.Software = 'MicroScope Lab 0.1.0-alpha.1';
+tag.Software = 'MicroScope Lab 0.1.1';
 tag.ImageDescription = jsonencode(struct('frame',doc.Index,'working',c,'original',doc.Original));
 if ~strcmp(c.unit,'px')
     [f,kind] = msl.Calibration.scale(c.unit);
