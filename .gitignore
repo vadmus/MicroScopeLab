@@ -1,6 +1,7 @@
-# Experimental files and output (only the synthetic test EMD is public).
+# Experimental files and output (only synthetic test EMDs are public).
 *.emd
 !examples/synthetic.emd
+!examples/layers.emd
 *.emi
 *.ser
 *.raw

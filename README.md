@@ -1,6 +1,6 @@
 # MicroScope Lab
 
-**0.1.0-alpha.1 · Data Viewer & Converter · MATLAB · MIT**
+**0.1.1 · STEM Viewer, Converter & EMD Copy · MATLAB · MIT**
 
 [Начало работы по-русски](docs/START-RU.md) · [Developer notes](docs/DEVELOPMENT.md) · [License](LICENSE)
 
@@ -15,7 +15,29 @@ MicroScopeLab                       % Open a local EMD from the toolbar
 demoMicroScopeLab                   % Or try the included synthetic fixture
 ```
 
-## What this alpha does
+## Save an EMD copy in 0.1.1
+
+Open the synthetic three-layer example with `MicroScopeLab('examples/layers.emd')`. Select **Сохранить копию EMD…** and review the table before choosing a new file. The exact copy is the default. A new destination is required in every mode.
+
+| Mode | Result for STEM → DCFI → Radial Wiener |
+|---|---|
+| `all` | All layers and settings, byte-for-byte copy |
+| `no-wiener` | Original STEM and DCFI |
+| `raw-only` | Original STEM only |
+
+The original acquisition is always protected. Each selective copy keeps entire image groups including the original frame metadata and frame lookup table. The writer rebuilds the affected links, indexes, layout and preview. Annotations specific to discarded displays are excluded. Shared annotations survive. Session calibration overrides stay in memory. If the graph is ambiguous, only the exact copy is offered.
+
+```matlab
+src = fullfile('examples','layers.emd');
+out = [tempname '.emd'];
+report = msl.saveEMD(src,out,'raw-only');
+disp(report)
+MicroScopeLab(out)
+```
+
+**Pre-release.** Selective writing targets a limited Velox v9 STEM layout. Keep the original acquisition. Confirm a new copy in your version of Velox before using it for further work. See [verification instructions](docs/DEVELOPMENT.md).
+
+## Viewing and exporting
 
 - Uses operation paths to distinguish the acquisition from saved integration and filter results. Displays the HDF5 hierarchy and searchable frame metadata.
 - Steps through frames, plays a series, adjusts contrast, measures distances and displays a scale bar. An original calibration and a working calibration coexist for each frame.
@@ -46,12 +68,12 @@ assertSuccess(results)
 smokeViewer
 ```
 
-The included example is generated from mathematical patterns. It exercises non-square planes, frame-dependent pixel spacings and signed floating-point values. The public package contains no microscope acquisitions.
+Both examples use mathematical patterns. The viewer fixture exercises non-square planes, frame-dependent pixel spacings and signed floating-point values. The public package contains no microscope acquisitions.
 
-Manual testing in MATLAB confirmed that the desktop app launches, opens EMD files, displays metadata and exports data. Independent Python checks covered the synthetic fixture and two Velox v9 acquisitions. The MATLAB automated test suite and the standalone build still need verification. The Python checker can compare a native export against its source.
+The earlier viewer was manually tested in MATLAB for opening files, reading metadata and exporting. Version 0.1.1 passed MATLAB static checks and 12 Python tests. An independent Python implementation verified both selective modes on a 50-frame acquisition, plus an exact copy on a single-frame acquisition. Execution of the new MATLAB writer and opening its output in Velox are still pending.
 
 This release supports the specific Velox v9 image layout documented in [Developer notes](docs/DEVELOPMENT.md). It reads existing DCFI and filter outputs. No registration, filtering or structural analysis is performed. Spectrum streams, other EMD variants, EMI/SER and 4D-STEM require separate readers. Check scale and orientation before quantitative use.
 
 ## License
 
-The original project code, documentation and synthetic fixture are distributed under the [MIT License](LICENSE). Retain the copyright and permission notice in redistributed copies or substantial portions. MATLAB, MATLAB Runtime and optional Python dependencies have separate terms. Experimental files belong to their respective owners.
+The original project code, documentation and synthetic fixtures are distributed under the [MIT License](LICENSE). Retain the copyright and permission notice in redistributed copies or substantial portions. MATLAB, MATLAB Runtime and optional Python dependencies have separate terms. Experimental files belong to their respective owners.
