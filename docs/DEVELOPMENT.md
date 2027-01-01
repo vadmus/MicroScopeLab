@@ -9,7 +9,9 @@
 | `msl.ImageSeries` | Per-frame working scales and lazy spatial filters |
 | `msl.LayerSession` | Stable indices, dependency graph, visibility, removal, undo and save plans |
 | `msl.gaussianBlur`, `msl.blurDescriptor` | Pixel transform and shared on-disk processing schema |
-| `msl.blurDialog`, `msl.layerWindow` | Parameter entry and independent frame comparison |
+| `msl.dcfi`, `msl.dcfiDescriptor` | Drift estimation, common crop, integration and trace validation |
+| `msl.menuBar`, `msl.aboutDialog` | Button widths, pop-up menus and version information |
+| `msl.blurDialog`, `msl.dcfiDialog`, `msl.layerWindow` | Parameter entry and independent frame comparison |
 | `msl.ImageDocument` | Value snapshot of one plane, metadata and both scales |
 | `msl.Calibration` | Unit conversion, two-point scaling and distance calculations |
 | `msl.Exporter`, `msl.FileExporter` | Streaming export to a new folder |
@@ -28,19 +30,27 @@ The catalog joins `/Operations/StemInputOperation`, `IntegrationOperation` and `
 
 For a reference of length L and a known ratio r = sy/sx, the two-point calculation is sx = L / hypot(Δx, r Δy) and sy = r sx. Measurements use pixel centres. The displayed field width is Nx times sx. No interpolation is applied to exported pixel arrays.
 
-### Derived layers in 0.2.0
+### Derived layers in 0.2.1
 
-A session assigns stable indices to series. Native deletion is allowed only after graph verification. Stored MSL layers point to an earlier parent. A live result holds its nearest stored ancestor, a sequence of Gaussian parameters and a snapshot of working calibration overrides. Undo records membership and visibility, without copying pixel stacks. Navigation and export read a single frame. Gaussian blur uses two normalized 1D convolutions with replicated boundaries, double arithmetic and float32 output at each step. Finite pixels and 0 < σ ≤ 100 px are required.
+A session assigns stable indices to series. Native deletion is allowed only after graph verification. Stored MSL layers point to an earlier parent. A live Gaussian result holds its nearest stored ancestor, a sequence of Gaussian parameters and a snapshot of working calibration overrides. Undo records membership and visibility, without copying pixel stacks. Navigation and export read a single frame. Gaussian blur uses two normalized 1D convolutions with replicated boundaries, double arithmetic and float32 output at each step. Finite pixels and 0 < σ ≤ 100 px are required.
 
-A session save stages the source or a selected native subset. Retained stored results are copied without recalculation. New results are materialized frame by frame and read back, including the copied parent metadata and frame lookup table. The reader then verifies catalog order and descriptors. Every new group has a stable path `/Data/Image/msl-XXXXXXXX` and a `MicroScopeLab` JSON attribute. The synthetic primary image with σ = 1.25 px yields the following record.
+A session save stages the source or a selected native subset. Retained stored results are copied without recalculation. New results are materialized frame by frame and read back, including image metadata and the frame lookup table. The reader then verifies catalog order and descriptors. Every new group has a stable path `/Data/Image/msl-XXXXXXXX` and a `MicroScopeLab` JSON attribute. The synthetic primary image with σ = 1.25 px yields the following record.
 
 ```json
 {"schema":"MicroScopeLab/1","operation":"GaussianBlur","parentPath":"/Data/Image/z-source","sigmaPx":1.25,"radiusPx":4,"boundary":"replicate","axes":"XY"}
 ```
 
-These are application-specific images. There is no synthetic vendor operation, display or feature record. Velox may ignore the images or reject the modified file. Keep the source. Stored visibility, window positions, undo and calibration overrides are outside the extension. The acquisition JSON stays unchanged. Export manifests include the immediate processing step for Gaussian results.
+These are application-specific images. There is no synthetic vendor operation, display or feature record. Velox may ignore the images or reject the modified file. Keep the source. Stored visibility, window positions, undo and calibration overrides are outside the extension. The acquisition JSON stays unchanged. Export manifests include the immediate processing step for Gaussian and DCFI results.
 
-`tools/reference.py --roundtrip` independently recomputes saved Gaussian frames using NumPy. The copy verifier validates parent order and checks metadata and lookup tables against the parent. The 0.2.0 MATLAB checks include `tests/testLayers.m` and `smokeViewer.m`. See the [GUI walkthrough](START-RU.md) for the manual comparison and save/reopen procedure.
+### Drift-Corrected Frame Integration
+
+`LayerSession.addDCFI` runs two passes over the selected series. The first uses a tapered, mean-subtracted plane, a radial frequency weight and normalized FFT cross-correlation with the running mean of the aligned spectra. Search starts at the preceding correction, initially zero. The default bound is 8 pixels per axis per frame. A local inverse DFT evaluates a 31 × 31 neighborhood at 1/20 px spacing around the winning integer peak. See [Guizar-Sicairos, Thurman and Fienup (2008)](https://doi.org/10.1364/OL.33.000156) for the local DFT approach. This implementation estimates translations only. Periodic samples can produce a strong false maximum. The grid interval does not guarantee an error bound.
+
+The second pass samples unwindowed parent planes with bilinear interpolation. For corrections (dx, dy), the input coordinate is (x − dx, y − dy). In one-based coordinates the common support starts at (1, 1) + ceil(max corrections) and ends at (width, height) + floor(min corrections), componentwise. Every output pixel uses all frames. The double accumulator is divided by the frame count in mean mode, then cast to single. The session caches one integrated plane. Failure or cancellation before completion leaves the undo history intact.
+
+A DCFI group stores float32 `Data` with on-disk shape [height, width, 1], one reference `Metadata` column, `FrameLookupTable` containing zero and a float64 `Registration` array [frame count, 4] on disk. MATLAB sees [4, frame count]. The `MicroScopeLab` attribute identifies the parent, algorithm, mode, source count, grid spacing, maximum step, interpolation and one-based crop origin in frame 1. The four registration columns are applied X (right), applied Y (down), normalized correlation peak and strongest competing integer peak divided by the refined peak. Candidates within 4 px of the winner are excluded from the ratio. Frame 1 is [0, 0, 1, 0]. The viewer flags ratios ≥ 0.9 and shifts within 0.05 px of a search bound. Flat frames, peaks below 0.1, inconsistent scales and an empty intersection stop the operation.
+
+`tools/reference.py --roundtrip` uses NumPy to recompute saved Gaussian frames and DCFI intensities from the recorded shifts. The Python copy verifier checks the registration bytes, parent order, metadata and lookup tables. MATLAB checks include `tests/testDCFI.m`, `tests/testLayers.m` and `smokeViewer.m`. See the [GUI walkthrough](START-RU.md) for a manual comparison and save/reopen procedure.
 
 ### EMD copy contract
 
