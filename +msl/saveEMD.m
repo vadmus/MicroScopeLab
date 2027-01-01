@@ -2,6 +2,7 @@ function result = saveEMD(source,destination,mode,progress)
 %SAVEEMD Verified Velox copy. The input is never opened for writing.
 %   msl.saveEMD('in.emd','out.emd','raw-only')
 %   Modes: all (byte-identical), no-wiener, raw-only.
+%   Use msl.saveEMD(layerSession,destination,'session') for live layers.
 %   The optional progress(fraction,message) callback may throw to cancel.
 if nargin<3, mode = 'all'; end
 if nargin<4, progress = []; end
@@ -9,7 +10,12 @@ if ~isempty(progress) && ~isa(progress,'function_handle')
     error('msl:Options','Progress must be a function handle.');
 end
 mode = char(mode);
-if ~any(strcmp(mode,{'all','no-wiener','raw-only'}))
+session = [];
+if isa(source,'msl.LayerSession')
+    session = source; source = session.Reader;
+end
+if ~any(strcmp(mode,{'all','no-wiener','raw-only'})) && ...
+        ~(strcmp(mode,'session') && ~isempty(session))
     error('msl:Mode','Choose all, no-wiener or raw-only.');
 end
 if ~usejava('jvm'), error('msl:JVM','Saving safely requires the MATLAB JVM.'); end
@@ -24,6 +30,7 @@ end
 if isfile(dest) || isfolder(dest) || destFile.exists()
     error('msl:Exists','Файл уже существует. Укажите новое имя для копии.');
 end
+staging = false;
 notify(0,'Проверка структуры EMD');
 reader = msl.VeloxReader(source); src = reader.File;
 sourceFile = java.io.File(src);
@@ -31,13 +38,19 @@ if strcmpi(char(destFile.getCanonicalPath()),char(sourceFile.getCanonicalPath())
     error('msl:Exists','The output must differ from the source.');
 end
 stamp = [sourceFile.length() sourceFile.lastModified()];
-plan = msl.emdPlan(reader,mode);
+if isempty(session)
+    plan = msl.emdPlan(reader,mode);
+    plan.extra = [];
+else
+    plan = session.plan(mode,reader);
+end
+staging = ~isempty(plan.extra);
 folder = tempname(parent);
 [ok,msg,id] = mkdir(folder);
 if ~ok || ~isempty(id), error('msl:Temp','Cannot reserve a temporary directory. %s',msg); end
 guard = onCleanup(@() tidy(folder)); %#ok<NASGU>
 tmp = fullfile(folder,'verified.emd');
-if strcmp(mode,'all')
+if strcmp(plan.mode,'all')
     byteStream(src,tmp,false,@notify);
     byteStream(src,tmp,true,@notify);
     check = msl.VeloxReader(tmp);
@@ -59,6 +72,20 @@ else
         end
     end
     verifyArrays(reader,check,@notify);
+end
+if staging
+    staging = false;
+    base = check.Catalog;
+    for j=1:numel(plan.extra)
+        layer = session.Series{plan.extra(j)};
+        writeBlur(tmp,layer,j,numel(plan.extra),@notify);
+        base(end+1) = layer.Descriptor; %#ok<AGROW>
+    end
+    check = msl.VeloxReader(tmp);
+    if ~isempty(check.Notes) || ~isequaln(check.Catalog,base)
+        error('msl:Verify','Processing history, order or image shape changed.');
+    end
+    if session.SafeGraph, msl.emdPlan(check,'inspect'); end
 end
 notify(1,'Завершение проверки');
 if ~isequal(stamp,[sourceFile.length() sourceFile.lastModified()])
@@ -83,8 +110,53 @@ catch e
     rethrow(e)
 end
     function notify(fraction,message)
-        if ~isempty(progress), progress(fraction,message); end
+        if ~isempty(progress)
+            if staging, fraction = .55*fraction; end
+            progress(fraction,message);
+        end
     end
+end
+
+function writeBlur(tmp,layer,j,n,notify)
+% Only touch the private staging copy. Frame and metadata order are unchanged.
+d = layer.Descriptor;
+parent = d; parent.path = d.parentPath;
+[~,record] = msl.blurDescriptor(parent,d.sigma,d.priority-4);
+data = [d.path '/Data'];
+h5create(tmp,data,[d.count d.width d.height],'Datatype','single', ...
+    'ChunkSize',[1 min(512,d.width) min(512,d.height)]);
+h5writeatt(tmp,d.path,'MicroScopeLab',jsonencode(record));
+copyHeaders(tmp,d);
+for k=1:d.count
+    notify(.55+.44*((j-1)+(k-1)/d.count)/n, ...
+        sprintf('Gaussian Blur    %d / %d    ·    кадр %d / %d',j,n,k,d.count));
+    a = layer.pixels(k);
+    offset = [k 1 1]; slab = [1 d.width d.height];
+    values = reshape(a.',slab);
+    h5write(tmp,data,values,offset,slab);
+    checkBits(values,reshape(h5read(tmp,data,offset,slab),slab),data);
+end
+for field = {'Metadata','FrameLookupTable'}
+    src = [d.parentPath '/' field{1}]; dst = [d.path '/' field{1}];
+    if strcmp(field{1},'Metadata')
+        for k=1:d.metaFrames
+            start = [k 1]; count = [1 d.metaBytes];
+            checkBits(h5read(tmp,src,start,count),h5read(tmp,dst,start,count),dst);
+        end
+    else
+        checkBits(h5read(tmp,src),h5read(tmp,dst),dst);
+    end
+end
+end
+
+function copyHeaders(tmp,d)
+fid = H5F.open(tmp,'H5F_ACC_RDWR','H5P_DEFAULT');
+closeFile = onCleanup(@() H5F.close(fid)); %#ok<NASGU>
+for field = {'Metadata','FrameLookupTable'}
+    src = [d.parentPath '/' field{1}]; dst = [d.path '/' field{1}];
+    localStorage(fid,src);
+    H5O.copy(fid,src,fid,dst,'H5P_DEFAULT','H5P_DEFAULT');
+end
 end
 
 function byteStream(src,tmp,compare,notify)

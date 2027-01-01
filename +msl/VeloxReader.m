@@ -46,7 +46,40 @@ classdef VeloxReader < msl.DataReader
                 error('msl:NoImages','No supported image datasets. %s',strjoin(obj.Notes,' '));
             end
             [~,order] = sort([cat.priority]);
+            cat = cat(order);
+            % Interpret only our reserved image groups, in creation order.
+            % A malformed extension must never relabel a vendor acquisition.
+            for j=1:numel(cat)
+                path = cat(j).path;
+                if isempty(regexp(path,'^/Data/Image/msl-[0-9]{8}$','once')), continue; end
+                g = findGroup(obj.Tree,path);
+                if isempty(g.Attributes) || ~any(strcmp({g.Attributes.Name},'MicroScopeLab')), continue; end
+                try
+                    value = h5readatt(obj.File,path,'MicroScopeLab');
+                    if iscell(value) && isscalar(value), value = value{1}; end
+                    record = jsondecode(char(value));
+                    parent = find(strcmp({cat.path},record.parentPath),1);
+                    if isempty(parent), error('msl:Layer','Missing parent image.'); end
+                    id = str2double(path(end-7:end));
+                    [d,expected] = msl.blurDescriptor(cat(parent),record.sigmaPx,id);
+                    if ~strcmp(cat(j).operation,'Unknown') || ~strcmp(cat(j).type,'single') || ...
+                            ~isequaln(record,expected) || ~strcmp(path,d.path) || ...
+                            ~isequal([d.width d.height d.count d.metaBytes d.metaFrames], ...
+                            [cat(j).width cat(j).height cat(j).count cat(j).metaBytes cat(j).metaFrames])
+                        error('msl:Layer','Invalid processing record or image shape.');
+                    end
+                    cat(j) = d;
+                catch e
+                    obj.Notes{end+1} = [path ' : ' e.message];
+                end
+            end
+            [~,order] = sort([cat.priority]);
             obj.Catalog = cat(order);
+            for j=find(strcmp({obj.Catalog.operation},'GaussianBlur'))
+                if ~any(strcmp({obj.Catalog(1:j-1).path},obj.Catalog(j).parentPath))
+                    error('msl:Layer','Invalid processing order at %s.',obj.Catalog(j).path);
+                end
+            end
         end
 
         function a = readPixels(obj,index,k)
@@ -123,6 +156,7 @@ classdef VeloxReader < msl.DataReader
                 end
             end
             d.priority = 4; d.operation = 'Unknown'; d.label = '';
+            d.parentPath = ''; d.sigma = 0;
             for j=1:numel(records)
                 for q=1:numel(records{j})
                     op = records{j}{q};

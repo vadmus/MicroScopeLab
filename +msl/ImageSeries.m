@@ -7,6 +7,7 @@ classdef ImageSeries < handle
     end
     properties (Access = private)
         Overrides
+        Filters = []
     end
     methods
         function obj = ImageSeries(reader,index)
@@ -14,8 +15,22 @@ classdef ImageSeries < handle
             obj.Descriptor = reader.Catalog(index);
             obj.Overrides = cell(1,obj.Descriptor.count);
         end
-        function doc = frame(obj,k)
+        function child = blur(obj,sigma,id)
+            % Index stays on the nearest stored ancestor. Snapshot working
+            % scales so future edits to either series are independent.
+            child = msl.ImageSeries(obj.Reader,obj.Index);
+            child.Descriptor = msl.blurDescriptor(obj.Descriptor,sigma,id);
+            child.Filters = [obj.Filters double(sigma)];
+            child.Overrides = obj.Overrides;
+        end
+        function a = pixels(obj,k)
             a = obj.Reader.readPixels(obj.Index,k);
+            for sigma = obj.Filters
+                a = msl.gaussianBlur(a,sigma);
+            end
+        end
+        function doc = frame(obj,k)
+            a = obj.pixels(k);
             [m,raw,issue] = obj.Reader.readMetadata(obj.Index,k);
             doc = msl.ImageDocument(a,k,m,raw,issue,obj.Overrides{k});
         end

@@ -1,11 +1,14 @@
-function plan = emdPlan(reader,mode)
+function plan = emdPlan(reader,mode,selection)
 %EMDPLAN Build a read-only plan for the supported Velox v9 STEM graph.
 % No caller-supplied HDF5 removal paths are accepted by the writer.
 if nargin<2, mode = 'inspect'; end
 if ~isa(reader,'msl.VeloxReader'), reader = msl.VeloxReader(reader); end
 mode = char(mode);
-require(any(strcmp(mode,{'inspect','all','no-wiener','raw-only'})),'Unknown copy mode.');
+require(any(strcmp(mode,{'inspect','all','no-wiener','raw-only','stem-base'})),'Unknown copy mode.');
 cat = reader.Catalog;
+if nargin<3, selection = true(1,numel(cat)); end
+derived = strcmp({cat.operation},'GaussianBlur');
+native = ~derived;
 plan = struct('mode',mode,'source',reader.File,'keep',1:numel(cat),'remove',[], ...
     'annotations',0,'copy',{{}},'rewrite',{{}},'json',{{}},'thumbnail',false);
 if strcmp(mode,'all'), return; end
@@ -46,8 +49,8 @@ known = [required stem dc shift flt levels sf df ff ds html annotations shapes s
 require(isequal(sort(known),sort(records)),'Unrecognized records. Use an exact copy.');
 require(numel(stem)==1 && numel(sf)==1 && numel(dc)<=1 && numel(flt)<=1 && ...
     numel(dc)==numel(df) && numel(dc)==numel(shift) && numel(ff)==numel(flt) && ...
-    numel(levels)==1+numel(dc) && numel(images)==1+numel(dc)+numel(flt) && ...
-    numel(ds)==numel(images),'Only a single unambiguous STEM acquisition is supported.');
+    numel(levels)==1+numel(dc) && nnz(native)==1+numel(dc)+numel(flt) && ...
+    numel(ds)==nnz(native),'Only a single unambiguous STEM acquisition is supported.');
 for j=1:numel(images)
     base = images{j};
     require(cat(j).metaBytes>0 && sum(startsWith(paths,[base '/']))==3 && all(ismember({[base '/Data'],[base '/Metadata'], ...
@@ -73,7 +76,7 @@ if ~isempty(dc)
     checkDisplay(dd.imageDisplay,int.dataPath);
     edges = [edges shift]; mapped{end+1} = int.dataPath; views{end+1} = dd.imageDisplay;
     intEdges = {dd.displayLevelsOperation};
-    if strcmp(mode,'raw-only')
+    if ismember(mode,{'raw-only','stem-base'})
         removedImages{end+1} = int.dataPath;
         drop = [drop dc df shift {dd.displayLevelsOperation,dd.imageDisplay}];
     end
@@ -95,9 +98,16 @@ if ~isempty(flt)
 end
 checkEdges(stem{1},edges);
 if ~isempty(dc), checkEdges(dc{1},intEdges); end
-require(isequal(sort(mapped),sort(images)) && isequal(sort(views),sort(ds)), ...
+require(isequal(sort(mapped),sort(images(native))) && isequal(sort(views),sort(ds)), ...
     'Shared or unidentified image source.');
 if strcmp(mode,'no-wiener'), require(~isempty(flt),'No Radial Wiener layer.'); end
+% MSL groups have no vendor display or operation. Their parent must
+% precede them, so one pass also excludes descendants of discarded images.
+for j=find(derived)
+    if ~selection(j) || strcmp(mode,'raw-only') || ismember(cat(j).parentPath,removedImages)
+        removedImages{end+1} = images{j}; %#ok<AGROW>
+    end
+end
 if strcmp(mode,'raw-only'), require(~isempty(removedImages),'Only primary data is present.'); end
 plan.keep = find(~ismember(images,removedImages)); plan.remove = find(ismember(images,removedImages));
 require(ismember(1,plan.keep) && ~ismember(src,removedImages),'Cannot exclude primary data.');
@@ -213,7 +223,14 @@ if ~startsWith(g.Name,'/Data/Image/')
 end
 paths = {}; groups = {g.Name};
 for j=1:numel(g.Datasets)
-    paths{end+1} = strrep([g.Name '/' g.Datasets(j).Name],'//','/'); %#ok<AGROW>
+    ds = g.Datasets(j);
+    path = strrep([g.Name '/' ds.Name],'//','/');
+    % Inspecting a file on open must not load binary streams into memory.
+    if ~startsWith(path,'/Data/Image/') && ~strcmp(path,'/Thumbnail.jpg')
+        require(strcmp(ds.Datatype.Class,'H5T_STRING') && prod(ds.Dataspace.Size)==1, ...
+            'Expected string-valued Velox records.');
+    end
+    paths{end+1} = path; %#ok<AGROW>
 end
 for j=1:numel(g.Groups)
     [p,h] = inventory(g.Groups(j)); paths = [paths p]; groups = [groups h]; %#ok<AGROW>

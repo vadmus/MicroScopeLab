@@ -1,14 +1,34 @@
 function fig = viewer(initialFile)
-% Native MATLAB UI. Only 'doc' holds the currently displayed source pixels.
-reader = []; series = {}; current = 0; doc = []; pts = [];
+% Main view and comparison windows share one read-only file and layer session.
+reader = []; session = []; views = {}; current = 0; doc = []; pts = [];
 busy = false; playing = false; lineHandle = []; barHandles = gobjects(0);
 navy = [0.065 0.125 0.18]; ink = [0.10 0.19 0.25]; muted = [0.30 0.38 0.45];
 teal = [0.00 0.40 0.41]; cyan = [0.39 0.93 0.83]; pale = [0.94 0.96 0.97];
 white = [1 1 1]; screen = get(groot,'ScreenSize');
 w = min(1460,max(980,screen(3)-80)); h = min(940,max(680,screen(4)-105));
-fig = uifigure('Name','MicroScope Lab  |  0.1.1', ...
+fig = uifigure('Name','MicroScope Lab  |  0.2.0', ...
     'Position',[max(1,(screen(3)-w)/2) max(30,(screen(4)-h)/2) w h], ...
     'Color',pale,'Visible','off','CloseRequestFcn',@closeApp);
+fileMenu = uimenu(fig,'Text','File','Tag','fileMenu');
+action(fileMenu,'Open…','openFile',@chooseFile);
+saveItem = action(fileMenu,'Save As EMD…','saveAs',@copyEMD);
+rawItem = action(fileMenu,'Save Original Data Only…','saveOriginal',@copyEMD);
+exportItem = action(fileMenu,'Export…','export',@exportData);
+closeItem = action(fileMenu,'Close','closeFile',@closeFile);
+closeItem.Separator = 'on';
+layersMenu = uimenu(fig,'Text','Layers','Tag','layersMenu');
+action(layersMenu,'Open in New Window','openLayer',@openLayer);
+hideItem = action(layersMenu,'Hide Layer','hideLayer',@hideLayer);
+showMenu = uimenu(layersMenu,'Text','Show Layer','Tag','showLayer');
+showAllItem = action(layersMenu,'Show All Layers','showAll',@showAll);
+removeItem = action(layersMenu,'Delete Layer…','deleteLayer',@deleteLayer);
+removeItem.Separator = 'on';
+cascadeItem = action(layersMenu,'Delete with Dependents…','deleteCascade',@deleteLayer);
+undoItem = action(layersMenu,'Undo','undoLayer',@undoLayer);
+action(layersMenu,'Processing History…','history',@history);
+processingMenu = uimenu(fig,'Text','Processing','Tag','processingMenu');
+action(processingMenu,'Gaussian Blur…','gaussianBlur',@blur);
+fig.DeleteFcn = @(~,~) closeViews([]);
 root = layoutGrid(fig,{54,'1x',30},{'1x'},pale,0,0);
 top = layoutGrid(root,{'1x'},{187,130,177,'1x',54},navy,10,10);
 label(top,'MicroScope Lab',19,white,'bold');
@@ -16,7 +36,7 @@ button(top,'Открыть EMD…',@chooseFile,teal,white);
 copyButton = button(top,'Сохранить копию EMD…',@copyEMD,[.15 .28 .36],white);
 copyButton.Tag = 'saveEMD'; copyButton.Enable = 'off';
 filename = label(top,'Velox v9   /   STEM',13,[.77 .86 .91],'normal');
-label(top,'0.1.1',12,cyan,'bold');
+label(top,'0.2.0',12,cyan,'bold');
 body = layoutGrid(root,{'1x'},{'1x',324},pale,8,8);
 left = layoutGrid(body,{32,'1x',34,32},{'1x'},navy,8,6);
 row = layoutGrid(left,{'1x'},{'1x',88,86},navy,0,6);
@@ -53,15 +73,17 @@ label(levels,'Макс.',12,white,'normal');
 high = uieditfield(levels,'numeric','Value',1,'ValueChangedFcn',@changeLevels);
 button(levels,'Авто',@autoLevels,[.17 .26 .33],white);
 lock = uicheckbox(levels,'Text','Фикс. окно','FontColor',white,'Value',true);
-right = layoutGrid(body,{79,'1x',159},{'1x'},white,8,6);
+right = layoutGrid(body,{79,30,'1x',159},{'1x'},white,8,6);
 summary = layoutGrid(right,{21,20,20},{'1x'},white,2,3);
 desc = label(summary,'Сведения о кадре',14,ink,'bold');
 scan = label(summary,'Размер и тип данных',12,muted,'normal');
 field = label(summary,'Поле зрения',12,teal,'bold');
-tabs = uitabgroup(right);
-calTab = uitab(tabs,'Title','Калибровка');
-metaTab = uitab(tabs,'Title','Метаданные');
-tabs.SelectionChangedFcn = @showMeta;
+inspector = uidropdown(right,'Items',{'Калибровка','Метаданные'}, ...
+    'ValueChangedFcn',@switchInspector,'Tag','inspector');
+holder = uipanel(right,'BorderType','none','BackgroundColor',white);
+calTab = uipanel(holder,'BorderType','none','Units','normalized','Position',[0 0 1 1],'Tag','calibrationPanel');
+metaTab = uipanel(holder,'BorderType','none','Units','normalized','Position',[0 0 1 1], ...
+    'Visible','off','Tag','metadataPanel');
 cal = layoutGrid(calTab,{18,34,18,29,29,30,20,30,30,32,26},{'1x'},white,8,5);
 cal.Scrollable = 'on';
 label(cal,'ИЗ ФАЙЛА  ·  X × Y',11,muted,'bold');
@@ -105,6 +127,7 @@ metaCheck = uicheckbox(exp,'Text','Добавить полный JSON экспе
 button(exp,'Экспортировать…',@exportData,teal,white);
 footer = layoutGrid(root,{'1x'},{'1x'},pale,4,0);
 status = label(footer,'Файл EMD открывается только для чтения.',12,ink,'normal');
+refreshMenus();
 fig.Visible = 'on';
 if ~isempty(initialFile), loadFile(initialFile); end
 
@@ -117,9 +140,12 @@ if ~isempty(initialFile), loadFile(initialFile); end
     end
     function yes = confirmDiscard()
         yes = true;
-        if ~isempty(series) && any(cellfun(@(s) s.edited(),series))
-            answ = uiconfirm(fig,'Рабочая калибровка хранится в сеансе. Отбросить изменения?', ...
-                'Калибровка','Options',{'Отбросить','Отмена'},'DefaultOption',2,'CancelOption',2);
+        if ~isempty(session) && (session.changed() || session.hasCalibration())
+            message = 'Закрыть файл?';
+            if session.changed(), message = [message ' Изменения состава слоёв не сохранены.']; end
+            if session.hasCalibration(), message = [message ' Рабочая калибровка будет сброшена.']; end
+            answ = uiconfirm(fig,message, ...
+                'Завершить сеанс','Options',{'Отбросить','Отмена'},'DefaultOption',2,'CancelOption',2);
             yes = strcmp(answ,'Отбросить');
         end
     end
@@ -131,17 +157,13 @@ if ~isempty(initialFile), loadFile(initialFile); end
     function loadFile(path)
         try
             r = msl.VeloxReader(path);
-            list = cell(1,numel(r.Catalog)); names = list;
-            for i=1:numel(list)
-                list{i} = r.series(i); d = r.Catalog(i);
-                names{i} = sprintf('%d   %s    ·    %d × %d    ·    %d кадр.',i,d.label,d.width,d.height,d.count);
-            end
-            first = list{1}.frame(1);
-            reader = r; series = list; current = 1;
+            fresh = msl.LayerSession(r);
+            first = fresh.Series{1}.frame(1);
+            closeViews([]); views = {};
+            reader = r; session = fresh; current = 1;
             [~,base,suffix] = fileparts(path);
             filename.Text = [base suffix]; filename.Tooltip = r.File;
-            datasets.Items = names; datasets.Value = names{1}; datasets.Enable = 'on';
-            beginSeries(first); copyButton.Enable = 'on';
+            beginSeries(first); refreshMenus();
             if ~isempty(r.Notes), uialert(fig,strjoin(r.Notes,newline),'Замечания по файлу','Icon','warning'); end
         catch e
             fail(e);
@@ -150,15 +172,23 @@ if ~isempty(initialFile), loadFile(initialFile); end
     function selectDataset(~,~)
         if busy || isempty(reader), return; end
         stopPlay();
-        i = find(strcmp(datasets.Items,datasets.Value),1);
+        ids = session.visible();
+        activate(ids(strcmp(datasets.Items,datasets.Value)),1);
+    end
+    function activate(i,k)
+        if busy || isempty(session) || ~ismember(i,session.visible()), return; end
+        stopPlay();
         try
-            next = series{i}.frame(1); current = i; beginSeries(next);
+            next = session.Series{i}.frame(k);
+            current = i; beginSeries(next);
+            figure(fig);
         catch e
-            datasets.Value = datasets.Items{current}; fail(e);
+            fail(e);
         end
+        if ismember(current,session.visible()), refreshMenus(); end
     end
     function beginSeries(first)
-        d = series{current}.Descriptor;
+        d = session.Series{current}.Descriptor;
         count = d.count; on = 'off'; if count>1, on = 'on'; end
         number.Value = 1; number.Limits = [1 max(count,2)]; number.Enable = on;
         slider.Value = 1; slider.Limits = [1 max(count,2)]; slider.Enable = on;
@@ -178,20 +208,20 @@ if ~isempty(initialFile), loadFile(initialFile); end
         stopPlay(); jump(doc.Index+delta);
     end
     function jump(k)
-        k = min(max(1,k),series{current}.Descriptor.count);
+        k = min(max(1,k),session.Series{current}.Descriptor.count);
         try
-            next = series{current}.frame(k);
+            next = session.Series{current}.frame(k);
             clearPoints(); doc = next; paint(~lock.Value);
         catch e
             stopPlay(); number.Value = doc.Index; slider.Value = doc.Index; fail(e);
         end
     end
     function togglePlay(~,~)
-        if isempty(doc) || busy || series{current}.Descriptor.count<2, return; end
+        if isempty(doc) || busy || session.Series{current}.Descriptor.count<2, return; end
         if playing, stopPlay(); return; end
         playing = true; playButton.Text = 'Стоп';
-        if doc.Index==series{current}.Descriptor.count, jump(1); end
-        while isvalid(fig) && playing && doc.Index<series{current}.Descriptor.count
+        if doc.Index==session.Series{current}.Descriptor.count, jump(1); end
+        while isvalid(fig) && playing && doc.Index<session.Series{current}.Descriptor.count
             pause(0.12);
             if isvalid(fig) && playing, jump(doc.Index+1); end
         end
@@ -201,7 +231,7 @@ if ~isempty(initialFile), loadFile(initialFile); end
         playing = false; playButton.Text = 'Пуск';
     end
     function paint(adjust)
-        a = doc.Pixels; d = series{current}.Descriptor;
+        a = doc.Pixels; d = session.Series{current}.Descriptor;
         im.CData = a; number.Value = doc.Index; slider.Value = doc.Index;
         if adjust, autoLevels(); end
         desc.Text = sprintf('%d × %d   ·   %s   ·   %s',d.width,d.height,d.type,strrep(d.operation,'Operation',''));
@@ -213,7 +243,7 @@ if ~isempty(initialFile), loadFile(initialFile); end
                 str2double(string(m.Scan.DwellTime))*1e6,str2double(string(m.Scan.FrameTime)));
             scan.Tooltip = 'Параметры сканирования из метаданных, включая производные наборы';
         catch
-            scan.Text = 'Параметры сканирования не указаны';
+            scan.Text = 'Параметры сканирования не указаны'; scan.Tooltip = '';
         end
         c = doc.Calibration; o = doc.Original;
         origin.Text = scaleText(o);
@@ -232,10 +262,19 @@ if ~isempty(initialFile), loadFile(initialFile); end
             doc.Index,scaleText(c),double(min(a(:))),double(max(a(:))));
         if ~isempty(doc.MetadataIssue), status.Text = ['Метаданные недоступны. ' doc.MetadataIssue]; end
     end
+    function switchInspector(~,~)
+        isMeta = strcmp(inspector.Value,inspector.Items{2});
+        calTab.Visible = ~isMeta; metaTab.Visible = isMeta; showMeta();
+    end
     function showMeta(varargin)
-        if isempty(doc) || ~isequal(tabs.SelectedTab,metaTab), return; end
+        if isempty(doc) || ~strcmp(inspector.Value,inspector.Items{2}), return; end
         rows = string(msl.metadataRows(doc.Metadata));
         if ~isempty(doc.MetadataIssue), rows = string(doc.MetadataIssue); end
+        d = session.Series{current}.Descriptor;
+        if strcmp(d.operation,'GaussianBlur')
+            rows = [string(sprintf('MSL.GaussianBlur.sigmaPx  =  %.12g',d.sigma)); ...
+                string(['MSL.parentPath  =  ' d.parentPath]); rows(:)];
+        end
         if ~isempty(search.Value), rows = rows(contains(rows,search.Value,'IgnoreCase',true)); end
         if isempty(rows), rows = "Совпадений нет"; end
         metadata.Value = cellstr(rows);
@@ -305,7 +344,7 @@ if ~isempty(initialFile), loadFile(initialFile); end
     end
     function saveScale(c)
         stopPlay();
-        ix = doc.Index; s = series{current};
+        ix = doc.Index; s = session.Series{current};
         if strcmp(scope.Value,scope.Items{2}) && s.Descriptor.count>1
             answer = uiconfirm(fig,sprintf('Изменить калибровку всех кадров (%d) этой серии?',s.Descriptor.count), ...
                 'Вся серия','Options',{'Применить','Отмена'},'DefaultOption',2,'CancelOption',2);
@@ -314,6 +353,10 @@ if ~isempty(initialFile), loadFile(initialFile); end
         end
         s.setCalibration(ix,c);
         doc = s.frame(doc.Index); paint(false);
+        if current<=numel(views) && ~isempty(views{current}) && isvalid(views{current})
+            update = getappdata(views{current},'reloadFrame');
+            update();
+        end
     end
     function startPoints(~,~)
         if isempty(doc), pickButton.Value = false; return; end
@@ -396,23 +439,22 @@ if ~isempty(initialFile), loadFile(initialFile); end
             end
             info.Value = {path,evt.SelectedNodes(1).Text};
             openButton.Enable = 'off';
-            if ~isempty(whichImage)
+            if ~isempty(whichImage) && ismember(whichImage,session.visible())
                 openButton.Enable = 'on';
                 info.Value = {path,reader.Catalog(whichImage).label,reader.Catalog(whichImage).operation};
             end
         end
         function openNode(~,~)
-            if isempty(whichImage), return; end
-            datasets.Value = datasets.Items{whichImage};
-            delete(win); selectDataset([],[]);
+            if isempty(whichImage) || ~ismember(whichImage,session.visible()), return; end
+            delete(win); activate(whichImage,1);
         end
     end
-    function copyEMD(~,~)
+    function copyEMD(src,~)
         if busy || isempty(reader), return; end
         stopPlay();
         busy = true;
         try
-            result = msl.copyDialog(fig,reader,any(cellfun(@(s) s.edited(),series)));
+            result = msl.copyDialog(fig,session,isequal(src,rawItem));
             if ~isempty(result)
                 status.Text = ['Проверенная копия    ' result.file]; status.Tooltip = result.file;
             end
@@ -423,7 +465,7 @@ if ~isempty(initialFile), loadFile(initialFile); end
     end
     function exportData(~,~)
         if isempty(doc) || busy, status.Text = 'Сначала откройте EMD.'; return; end
-        stopPlay(); s = series{current}; ix = doc.Index;
+        stopPlay(); s = session.Series{current}; ix = doc.Index;
         if strcmp(exportScope.Value,exportScope.Items{2}), ix = 1:s.Descriptor.count; end
         if strcmp(format.Value,'png') && isa(doc.Pixels,'single')
             uialert(fig,'Для single выберите TIFF, RAW или PNG с отображаемым контрастом.','Тип данных'); return
@@ -454,6 +496,172 @@ if ~isempty(initialFile), loadFile(initialFile); end
             drawnow
             if progress.CancelRequested, error('msl:Cancel','Cancelled.'); end
         end
+    end
+    function refreshMenus()
+        loaded = ~isempty(session);
+        saveItem.Enable = loaded; copyButton.Enable = loaded;
+        closeItem.Enable = loaded; exportItem.Enable = loaded;
+        rawItem.Enable = loaded && session.SafeGraph;
+        layersMenu.Enable = loaded; processingMenu.Enable = loaded;
+        datasets.Enable = loaded; playButton.Enable = loaded && session.Series{current}.Descriptor.count>1;
+        if ~isempty(showMenu.Children), delete(showMenu.Children); end
+        if ~loaded
+            datasets.Items = {'Выберите файл'}; datasets.Value = datasets.Items{1};
+            return
+        end
+        ids = session.visible();
+        names = cell(1,numel(ids));
+        for j=1:numel(ids)
+            i = ids(j); d = session.Series{i}.Descriptor;
+            names{j} = sprintf('%d   %s    ·    %d × %d    ·    %d кадр.',i,d.label,d.width,d.height,d.count);
+        end
+        datasets.Items = names; datasets.Value = names{ids==current};
+        hidden = find(session.Present & session.Hidden);
+        for i=hidden
+            caption = sprintf('%d   %s',i,session.Series{i}.Descriptor.label);
+            action(showMenu,caption,sprintf('show%d',i),@(~,~) showLayer(i));
+        end
+        hideItem.Enable = numel(ids)>1;
+        showMenu.Enable = ~isempty(hidden); showAllItem.Enable = ~isempty(hidden);
+        allowed = session.removable(current);
+        removeItem.Enable = allowed && isempty(session.descendants(current));
+        cascadeItem.Enable = allowed && ~isempty(session.descendants(current));
+        undoItem.Enable = session.canUndo();
+    end
+    function closeFile(~,~)
+        if busy || isempty(session), return; end
+        stopPlay();
+        if ~confirmDiscard(), return; end
+        closeViews([]); views = {};
+        reader = []; session = []; doc = []; current = 0;
+        clearPoints();
+        delete(barHandles(isgraphics(barHandles))); barHandles = gobjects(0);
+        im.Visible = 'off'; im.CData = zeros(2);
+        ax.DataAspectRatio = [1 1 1]; ax.XLim = [0 1]; ax.YLim = [0 1]; ax.CLim = [0 1];
+        low.Value = 0; high.Value = 1; welcome.Visible = 'on';
+        filename.Text = 'Velox v9   /   STEM'; filename.Tooltip = '';
+        desc.Text = 'Сведения о кадре'; desc.Tooltip = '';
+        scan.Text = 'Размер и тип данных'; scan.Tooltip = ''; field.Text = 'Поле зрения';
+        origin.Text = '—'; px.Value = 1; py.Value = 1; units.Value = 'nm'; knownUnit.Text = 'nm';
+        search.Value = ''; metadata.Value = {'JSON текущего кадра'};
+        number.Value = 1; slider.Value = 1; number.Enable = 'off'; slider.Enable = 'off';
+        total.Text = '/  —'; status.Text = 'Файл закрыт.'; status.Tooltip = '';
+        refreshMenus();
+    end
+    function closeViews(keep)
+        for j=1:numel(views)
+            if ~ismember(j,keep) && ~isempty(views{j}) && isvalid(views{j})
+                delete(views{j}); views{j} = [];
+            end
+        end
+    end
+    function openLayer(~,~)
+        if busy || isempty(doc), return; end
+        stopPlay();
+        try
+            if current<=numel(views) && ~isempty(views{current}) && isvalid(views{current})
+                delete(views{current});
+            end
+            views{current} = msl.layerWindow(fig,session.Series{current},current,doc,@activate);
+        catch e
+            fail(e);
+        end
+    end
+    function blur(~,~)
+        if busy || isempty(doc), return; end
+        stopPlay();
+        sigma = msl.blurDialog(fig,session.Series{current}.Descriptor);
+        if isempty(sigma), return; end
+        busy = true;
+        try
+            [i,result] = session.addBlur(current,sigma,doc.Index);
+            refreshMenus();
+            status.Text = sprintf('Создан слой %d. Для записи в новый файл выберите File → Save As EMD…',i);
+            views{i} = msl.layerWindow(fig,session.Series{i},i,result,@activate);
+        catch e
+            fail(e);
+        end
+        busy = false;
+    end
+    function hideLayer(~,~)
+        if busy || isempty(doc), return; end
+        stopPlay();
+        ids = session.visible(); ids(ids==current) = [];
+        if isempty(ids), return; end
+        try
+            first = session.Series{ids(1)}.frame(1);
+            session.hide(current); current = ids(1);
+            closeViews(session.visible()); beginSeries(first); refreshMenus();
+        catch e
+            fail(e);
+        end
+    end
+    function showLayer(i)
+        if busy || isempty(doc), return; end
+        stopPlay(); session.show(i); activate(i,1);
+    end
+    function showAll(~,~)
+        if busy || isempty(doc), return; end
+        stopPlay(); session.show(find(session.Present & session.Hidden)); refreshMenus();
+    end
+    function deleteLayer(src,~)
+        if busy || isempty(doc) || ~session.removable(current), return; end
+        stopPlay();
+        cascade = isequal(src,cascadeItem);
+        ids = [current session.descendants(current)];
+        lines = cell(1,numel(ids));
+        for j=1:numel(ids)
+            lines{j} = sprintf('%d   %s',ids(j),session.Series{ids(j)}.Descriptor.label);
+        end
+        answer = uiconfirm(fig,sprintf(['Исключить из сеанса?\n\n%s\n\n' ...
+            'Исходный файл сохранится. Действие можно отменить в Layers → Undo.'],strjoin(lines,newline)), ...
+            'Удаление слоёв','Options',{'Удалить','Отмена'},'DefaultOption',2,'CancelOption',2);
+        if ~strcmp(answer,'Удалить'), return; end
+        try
+            next = session.Parent(current);
+            if session.Hidden(next)
+                candidates = setdiff(session.visible(),ids);
+                if ~isempty(candidates), next = candidates(1); end
+            end
+            first = session.Series{next}.frame(1);
+            session.remove(current,cascade); current = next;
+            closeViews(session.visible()); beginSeries(first); refreshMenus();
+        catch e
+            fail(e);
+        end
+    end
+    function undoLayer(~,~)
+        if busy || isempty(doc) || ~session.canUndo(), return; end
+        stopPlay();
+        focus = session.undo();
+        closeViews(session.visible());
+        activate(focus,1);
+        if ~ismember(current,session.visible())
+            ids = session.visible();
+            activate(ids(1),1);
+        end
+    end
+    function history(~,~)
+        if busy || isempty(session), return; end
+        stopPlay();
+        ids = find(session.Present); rows = cell(numel(ids),5);
+        for j=1:numel(ids)
+            i = ids(j); d = session.Series{i}.Descriptor;
+            source = '—'; state = 'В файле';
+            if session.Parent(i)>0, source = sprintf('%d',session.Parent(i)); end
+            if i>numel(reader.Catalog), state = 'В сеансе'; end
+            if session.Hidden(i), state = [state ' · скрыт']; end
+            op = strrep(d.operation,'Operation','');
+            if strcmp(op,'GaussianBlur'), op = sprintf('Gaussian Blur · σ = %.12g px',d.sigma); end
+            rows(j,:) = {i,d.label,source,op,state};
+        end
+        win = uifigure('Name','История обработки','WindowStyle','modal', ...
+            'Position',[max(10,fig.Position(1)+35) max(25,fig.Position(2)+45) 840 390],'Tag','historyWindow');
+        g = layoutGrid(win,{28,'1x',32},{'1x'},white,12,8);
+        label(g,'История обработки   ·   родитель указан по номеру слоя',15,ink,'bold');
+        uitable(g,'Data',rows,'ColumnName',{'№','Слой','Родитель','Операция','Состояние'}, ...
+            'ColumnWidth',{44 195 85 270 180},'RowName',{},'Tag','historyTable');
+        button(g,'Закрыть',@(~,~) delete(win),teal,white);
     end
     function fail(e)
         status.Text = e.message;
@@ -494,4 +702,8 @@ end
 function s = scaleText(c)
 if strcmp(c.unit,'px'), s = 'Нет достоверной калибровки'; return; end
 s = sprintf('%.9g × %.9g %s/px',c.x,c.y,pretty(c.unit));
+end
+
+function item = action(parent,caption,tag,callback)
+item = uimenu(parent,'Text',caption,'Tag',tag,'MenuSelectedFcn',callback);
 end
