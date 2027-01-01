@@ -1,10 +1,10 @@
 # MicroScope Lab
 
-**0.1.1 · STEM Viewer, Converter & EMD Copy · MATLAB · MIT**
+**0.2.0 · STEM Viewer, Layers & Gaussian Blur · MATLAB · MIT**
 
 [Начало работы по-русски](docs/START-RU.md) · [Developer notes](docs/DEVELOPMENT.md) · [License](LICENSE)
 
-MicroScope Lab opens scalar STEM images and frame series from Velox v9 EMD containers. The native MATLAB desktop viewer has a Russian interface. The same reader and exporter work from scripts. The desktop app reads one image plane at a time and only opens the source for reading.
+MicroScope Lab opens scalar STEM images and frame series from Velox v9 EMD containers. The MATLAB desktop viewer has English menus and Russian controls. The same reader and exporter work from scripts. The desktop app reads one image plane at a time and only opens the source for reading.
 
 ## Quick start
 
@@ -15,17 +15,27 @@ MicroScopeLab                       % Open a local EMD from the toolbar
 demoMicroScopeLab                   % Or try the included synthetic fixture
 ```
 
-## Save an EMD copy in 0.1.1
+## Try the new menus
 
-Open the synthetic three-layer example with `MicroScopeLab('examples/layers.emd')`. Select **Сохранить копию EMD…** and review the table before choosing a new file. The exact copy is the default. A new destination is required in every mode.
+1. Use **File → Open…** to choose `examples/layers.emd`. The main window shows the selected layer. The right-hand list switches between calibration and searchable metadata.
+2. Select **Processing → Gaussian Blur…** and enter σ in pixels (default 1). A new layer opens at the same frame in a separate window. The main view stays on the parent. Use the button in the result window to work on that layer in the main view.
+3. **Layers** lets you open a comparison window, hide and show layers, delete a derived layer or a subtree, undo a layer action and inspect processing history. The acquisition is protected. Hiding a layer changes only the view.
+4. Use **File → Save As EMD…** and keep the current session selected to persist changes in a new file. New images are stored under `/Data/Image` with MicroScope Lab processing records. **Save Original Data Only…** keeps the original acquisition. **Export…** uses the format and scope on the right. **Close** closes the document.
+
+**Pre-release.** Gaussian results use a MicroScope Lab extension. Velox interoperability is unverified. Use MicroScope Lab to reopen processed EMDs and TIFF/RAW to exchange quantitative results.
+
+## Save an EMD copy
+
+Open the synthetic three-layer example with `MicroScopeLab('examples/layers.emd')`. Select **Сохранить копию EMD…** and review the table before choosing a new file. An unchanged session defaults to an exact copy. After a layer edit, the current session is the default where available. The other modes operate on the original file. Each mode needs a new destination.
 
 | Mode | Result for STEM → DCFI → Radial Wiener |
 |---|---|
+| `session` | Active layers, including hidden layers and new Gaussian results |
 | `all` | All layers and settings, byte-for-byte copy |
 | `no-wiener` | Original STEM and DCFI |
 | `raw-only` | Original STEM only |
 
-The original acquisition is always protected. Each selective copy keeps entire image groups including the original frame metadata and frame lookup table. The writer rebuilds the affected links, indexes, layout and preview. Annotations specific to discarded displays are excluded. Shared annotations survive. Session calibration overrides stay in memory. If the graph is ambiguous, only the exact copy is offered.
+The original acquisition is always protected. Each selective copy keeps entire image groups including the original frame metadata and frame lookup table. The writer rebuilds the affected links, indexes, layout and preview. Annotations specific to discarded displays are excluded. Shared annotations survive. Session calibration overrides stay in memory. Ambiguous native dependencies disable selective removal.
 
 ```matlab
 src = fullfile('examples','layers.emd');
@@ -35,7 +45,7 @@ disp(report)
 MicroScopeLab(out)
 ```
 
-**Pre-release.** Selective writing targets a limited Velox v9 STEM layout. Keep the original acquisition. Confirm a new copy in your version of Velox before using it for further work. See [verification instructions](docs/DEVELOPMENT.md).
+Selective writing targets a limited Velox v9 STEM layout. Keep the original acquisition. Confirm a new copy in your version of Velox before using it for further work. See [verification instructions](docs/DEVELOPMENT.md).
 
 ## Viewing and exporting
 
@@ -70,9 +80,9 @@ smokeViewer
 
 Both examples use mathematical patterns. The viewer fixture exercises non-square planes, frame-dependent pixel spacings and signed floating-point values. The public package contains no microscope acquisitions.
 
-The earlier viewer was manually tested in MATLAB for opening files, reading metadata and exporting. Version 0.1.1 passed MATLAB static checks and 12 Python tests. An independent Python implementation verified both selective modes on a 50-frame acquisition, plus an exact copy on a single-frame acquisition. Execution of the new MATLAB writer and opening its output in Velox are still pending.
+The 0.1.1 GUI was manually checked in MATLAB for opening, saving and reopening copies. Version 0.2.0 passed static analysis and 15 independent Python tests. The numerical kernel was cross-checked in Octave against SciPy. MATLAB Desktop GUI and MATLAB EMD write/read tests for 0.2.0 still need to run on a MATLAB installation.
 
-This release supports the specific Velox v9 image layout documented in [Developer notes](docs/DEVELOPMENT.md). It reads existing DCFI and filter outputs. No registration, filtering or structural analysis is performed. Spectrum streams, other EMD variants, EMI/SER and 4D-STEM require separate readers. Check scale and orientation before quantitative use.
+This release supports the specific Velox v9 image layout documented in [Developer notes](docs/DEVELOPMENT.md). It reads existing DCFI and filter outputs. Gaussian blur is the first built-in processing operation. Registration and structural analysis are outside this release. Spectrum streams, other EMD variants, EMI/SER and 4D-STEM require separate readers. Check scale and orientation before quantitative use.
 
 ## License
 
