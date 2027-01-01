@@ -1,6 +1,6 @@
 # MicroScope Lab
 
-**0.2.0 · STEM Viewer, Layers & Gaussian Blur · MATLAB · MIT**
+**0.2.1 · STEM Viewer, Gaussian Blur & DCFI · MATLAB · MIT**
 
 [Начало работы по-русски](docs/START-RU.md) · [Developer notes](docs/DEVELOPMENT.md) · [License](LICENSE)
 
@@ -15,14 +15,22 @@ MicroScopeLab                       % Open a local EMD from the toolbar
 demoMicroScopeLab                   % Or try the included synthetic fixture
 ```
 
-## Try the new menus
+## Try frame integration
+
+Open `examples/layers.emd`, select **Demo HAADF**, then choose **Processing → DCFI…** (Drift-Corrected Frame Integration). Keep the mean and the default 8 px per-axis inter-frame search limit. The three 60 × 32 input frames yield one 48 × 32 image. Select the result in the main window. In **Метаданные**, the X corrections should be 0, −6 and −12 px. Save the current session under a new name and reopen the copy to check the registration table.
+
+Use an unintegrated series with a fixed pixel size and consistent contrast. The estimator refines translations on a 0.05 px grid. Actual accuracy depends on the data. Repeated lattice peaks can lead to ambiguous shifts. Inspect the shifts before using a result quantitatively. The common crop excludes edges with incomplete coverage. Both mean and sum use all frames. No motion within a frame, rotation or scale change is modeled.
+
+**About → About MicroScopeLab…** shows the program version. To adjust the four centered menu buttons, edit `sidePaddingPx` in [menuBar.m](+msl/menuBar.m), save and reopen the viewer.
+
+## Other menu commands
 
 1. Use **File → Open…** to choose `examples/layers.emd`. The main window shows the selected layer. The right-hand list switches between calibration and searchable metadata.
 2. Select **Processing → Gaussian Blur…** and enter σ in pixels (default 1). A new layer opens at the same frame in a separate window. The main view stays on the parent. Use the button in the result window to work on that layer in the main view.
 3. **Layers** lets you open a comparison window, hide and show layers, delete a derived layer or a subtree, undo a layer action and inspect processing history. The acquisition is protected. Hiding a layer changes only the view.
 4. Use **File → Save As EMD…** and keep the current session selected to persist changes in a new file. New images are stored under `/Data/Image` with MicroScope Lab processing records. **Save Original Data Only…** keeps the original acquisition. **Export…** uses the format and scope on the right. **Close** closes the document.
 
-**Pre-release.** Gaussian results use a MicroScope Lab extension. Velox interoperability is unverified. Use MicroScope Lab to reopen processed EMDs and TIFF/RAW to exchange quantitative results.
+**Pre-release.** Gaussian and DCFI results use a MicroScope Lab extension. Velox interoperability is unverified. Use MicroScope Lab to reopen processed EMDs and TIFF/RAW to exchange quantitative results.
 
 ## Save an EMD copy
 
@@ -30,9 +38,9 @@ Open the synthetic three-layer example with `MicroScopeLab('examples/layers.emd'
 
 | Mode | Result for STEM → DCFI → Radial Wiener |
 |---|---|
-| `session` | Active layers, including hidden layers and new Gaussian results |
+| `session` | Active layers, including hidden layers and new Gaussian and DCFI results |
 | `all` | All layers and settings, byte-for-byte copy |
-| `no-wiener` | Original STEM and DCFI |
+| `no-wiener` | Original STEM, vendor integration and stored MSL descendants of retained images |
 | `raw-only` | Original STEM only |
 
 The original acquisition is always protected. Each selective copy keeps entire image groups including the original frame metadata and frame lookup table. The writer rebuilds the affected links, indexes, layout and preview. Annotations specific to discarded displays are excluded. Shared annotations survive. Session calibration overrides stay in memory. Ambiguous native dependencies disable selective removal.
@@ -80,9 +88,9 @@ smokeViewer
 
 Both examples use mathematical patterns. The viewer fixture exercises non-square planes, frame-dependent pixel spacings and signed floating-point values. The public package contains no microscope acquisitions.
 
-The 0.1.1 GUI was manually checked in MATLAB for opening, saving and reopening copies. Version 0.2.0 passed static analysis and 15 independent Python tests. The numerical kernel was cross-checked in Octave against SciPy. MATLAB Desktop GUI and MATLAB EMD write/read tests for 0.2.0 still need to run on a MATLAB installation.
+The 0.2.0 GUI walkthrough was confirmed in MATLAB. For 0.2.1, static analysis and 18 Python tests passed. The numerical kernel was exercised in Octave with a direct DFT implementation. MATLAB Desktop and native MATLAB EMD save/reopen tests for this version still require a MATLAB installation.
 
-This release supports the specific Velox v9 image layout documented in [Developer notes](docs/DEVELOPMENT.md). It reads existing DCFI and filter outputs. Gaussian blur is the first built-in processing operation. Registration and structural analysis are outside this release. Spectrum streams, other EMD variants, EMI/SER and 4D-STEM require separate readers. Check scale and orientation before quantitative use.
+The supported Velox v9 image layout is described in [Developer notes](docs/DEVELOPMENT.md). Spectrum streams, other EMD variants, EMI/SER and 4D-STEM require separate readers. Check scale and orientation before quantitative use.
 
 ## License
 
